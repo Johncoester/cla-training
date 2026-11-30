@@ -9,6 +9,10 @@ const MODEL = "claude-sonnet-5-5";
 const MAX_TOKENS = 32000;
 // Sonnet 5.5 thinks at "high" effort by default, which made big files run past the server's ~6.5-minute limit.
 const EFFORT = "medium";
+// Big packages (many plats/deeds) can use up the whole answer allowance on thinking. Those run at "low"
+// effort with a larger allowance, and a run that still gets cut off retries itself once at "low" (Nov 30 2026).
+const BIG_FILES = 8, BIG_BYTES = 8 * 1024 * 1024;
+const LOW_MAX_TOKENS = 48000;
 // Estimated list prices per million tokens (verify against Anthropic pricing page).
 const PRICE_IN = 2.0, PRICE_OUT = 10.0;
 const BUCKET = "title-review";
@@ -38,7 +42,7 @@ Deno.serve(async (req) => {
   try {
     switch (body.action) {
       case "create": return json(await createReview(body));
-      case "start": return json(await startReview(body.id));
+      case "start": return json(await startReview(body.id, body.retry_low === true && body.token === SELFTEST_TOKEN));
       case "get": return json(await getReview(body.id));
       case "status": return json(await getStatuses(body.ids));
       case "list": return json(await listReviews());
@@ -80,12 +84,12 @@ async function createReview(b: any) {
   return { id: row.id, uploads };
 }
 
-async function startReview(id: string) {
+async function startReview(id: string, forceLow = false) {
   const [r] = await sql`update title_review.reviews set status = 'queued', progress = 'Waiting to start', error = null, raw_output = null
-                        where id = ${id} and status in ('uploading','error') returning id`;
+                        where id = ${id} and (status in ('uploading','error') or (${forceLow} and status = 'running')) returning id`;
   if (!r) throw new Error("Review not found or already running.");
   // @ts-ignore EdgeRuntime is provided by Supabase
-  EdgeRuntime.waitUntil(runReview(id));
+  EdgeRuntime.waitUntil(runReview(id, forceLow));
   return { ok: true };
 }
 
@@ -167,7 +171,7 @@ async function getReference() {
 }
 
 /* ---------------- the review ---------------- */
-async function runReview(id: string) {
+async function runReview(id: string, forceLow = false) {
   const setProgress = (p: string) => sql`update title_review.reviews set progress = ${p} where id = ${id}`;
   let rawText = "";
   try {
@@ -205,7 +209,8 @@ async function runReview(id: string) {
     // "test portal" project, where John saved the key on Nov 17 2026.
     const ownKey = (Deno.env.get("ANTHROPIC_API_KEY") ?? "").trim();
     // Streamed, so a long answer keeps bytes flowing and never trips the 150-second idle timeout.
-    const reqBody = JSON.stringify({ model: MODEL, max_tokens: MAX_TOKENS, output_config: { effort: EFFORT }, stream: true, system, messages: [{ role: "user", content }] });
+    const low = forceLow || files.length >= BIG_FILES || totalBytes >= BIG_BYTES;
+    const reqBody = JSON.stringify({ model: MODEL, max_tokens: low ? LOW_MAX_TOKENS : MAX_TOKENS, output_config: { effort: low ? "low" : EFFORT }, stream: true, system, messages: [{ role: "user", content }] });
     const resp = ownKey
       ? await fetch("https://api.anthropic.com/v1/messages", {
           method: "POST",
@@ -231,7 +236,16 @@ async function runReview(id: string) {
       result = repairJson(rawText);
       if (result) result.partial = true;
     }
-    if (!result && out.stop_reason === "max_tokens") throw new Error("Claude's answer was too long and got cut off. Click Retry; if it happens again, split the package into smaller PDFs.");
+    if (!result && out.stop_reason === "max_tokens") {
+      if (!low) {
+        // Try once more in a shorter working style instead of failing.
+        await sql`update title_review.reviews set progress = 'Large file: retrying in a shorter style (1-4 more minutes)', started_at = now() where id = ${id}`;
+        const url = `${Deno.env.get("SUPABASE_URL")}/functions/v1/title-review`;
+        await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "start", id, retry_low: true, token: SELFTEST_TOKEN }) });
+        return;
+      }
+      throw new Error("This package is too large for one review even in the short style. Leave out documents the AI doesn't need (extra copies, full deed chains already summarized in the search) and run it again.");
+    }
     if (!result || !Array.isArray(result.findings)) throw new Error("The review came back unreadable. Click Retry.");
     result.findings.forEach((f: any, i: number) => { if (!f.id) f.id = "F" + (i + 1); });
 
