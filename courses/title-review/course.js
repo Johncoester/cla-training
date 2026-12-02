@@ -42,9 +42,11 @@ const LESSONS = [
 {id:"T03",s:"BA",t:"How title is held",m:7,
  body: NOTE + `
 <table class="lt"><tr><th>Form</th><th>What it means</th><th>Review point</th></tr>
-<tr><td><b>Tenants in common</b></td><td>Each owner holds a share that passes through their estate when they die.</td><td>A deceased co-owner's share needs an estate or heirs to sign.</td></tr>
+<tr><td><b>Tenants in common</b></td><td>Each owner holds a share that passes through their estate when they die. Shares can be unequal (say 30% and 70%). Common for <b>business partners and non-relatives</b>.</td><td>A deceased co-owner's share needs an estate or heirs to sign.</td></tr>
 <tr><td><b>Joint tenants with right of survivorship</b></td><td>When one dies, the survivors own it all.</td><td>Confirm it was <b>created properly</b>. Don't assume. Liens against <b>any</b> joint tenant must be shown. Never insure one joint tenant's share alone.</td></tr>
 <tr><td><b>Tenants by the entirety</b></td><td>Married couples only (MD, DC, VA and FL all recognize it). Neither spouse can sell alone; the survivor owns it all.</td><td>Confirm they were <b>married when they took title</b>. A survivor needs proof of death and of no divorce before the death.</td></tr></table>
+<h4>Why married couples use it</h4>
+<p>Tenancy by the entirety does two things. It generally protects the house from a judgment against just one spouse (true in Florida as well as Maryland), and when one spouse dies the survivor owns it all and can <b>sell without going through probate</b>, avoiding the cost and delay of an estate.</p>
 <h4>The big exception: federal tax liens</h4>
 <p>An ordinary judgment against <b>one</b> spouse doesn't attach to land held by the entirety. A <b>federal tax lien against one spouse does</b> (the Supreme Court's <i>U.S. v. Craft</i> case). So always search federal tax liens against <b>each spouse's</b> name.</p>`+DO([
 "Don't read \"husband and wife\" on a deed as joint tenancy. Read the actual words of the vesting deed.",
@@ -52,7 +54,7 @@ const LESSONS = [
 "Search every owner, and for entireties property, each spouse, for liens."]),
  keys:[["Tenants in common","Share passes through the estate"],["Joint tenancy","Survivors take all; liens vs. any tenant shown"],["Tenancy by the entirety","Married couples; one spouse can't sell alone"],["Federal tax lien vs. one spouse","Does attach to entireties property"]],
  traps:["Ignoring a federal tax lien because it's only against one spouse.","Assuming joint tenancy from the words 'husband and wife'."],
- qs:["TQ09","TQ10","TQ11","TQ12"]},
+ qs:["TQ09","TQ10","TQ11","TQ12","TQ41","TQ42"]},
 
 {id:"T04",s:"ML",t:"Mortgages and deeds of trust",m:7,
  body: NOTE + `
@@ -216,7 +218,9 @@ const Q = [
 ["TQ37","UW","The policy amount is above CLA's authority. When is underwriter approval needed?",["After closing, when the final policy is issued", "Before the commitment goes out", "Never for purchases", "Only if the buyer's lender asks for it in writing"],1,"Approval comes before committing to that amount."],
 ["TQ38","UW","A property sold six weeks ago for $180,000 and is now selling for $410,000 with no renovations. What do you do?",["Raise the title premium", "Close it; prices change", "Ask the buyer if they're sure", "Call the underwriter before going further"],3,"Deals that don't make sense go to the underwriter."],
 ["TQ39","UW","What should every title finding include so anyone can pull the document?",["The recording reference", "The buyer's phone number", "The appraised value", "The agent's commission"],0,"Book/page or instrument number lets anyone find the document."],
-["TQ40","UW","Who signs a corrective deed?",["Only the buyer who is purchasing the property", "The title company", "Only the current lender holding the deed of trust", "Everyone who signed the original deed"],3,"A corrective deed is signed by everyone who signed the original."]
+["TQ40","UW","Who signs a corrective deed?",["Only the buyer who is purchasing the property", "The title company", "Only the current lender holding the deed of trust", "Everyone who signed the original deed"],3,"A corrective deed is signed by everyone who signed the original."],
+["TQ41", "BA", "Two business partners buy a rental 70/30. How do they usually hold title?", ["Tenants by the entirety", "As a married couple", "Joint tenants with survivorship", "Tenants in common"], 3, "Partners and non-relatives usually hold as tenants in common, which allows unequal shares."],
+["TQ42", "BA", "A husband dies; the couple held as tenants by the entirety. Can the wife sell without probate?", ["Only with the heirs' signatures", "Only after a year", "No, the estate must open probate first", "Yes, she owns it all as survivor"], 3, "The survivor takes everything and can sell with proof of death."]
 ];
 const QUESTIONS = Q.map(([id,s,q,o,a,e]) => ({id,s,q,o,a,e}));
 
