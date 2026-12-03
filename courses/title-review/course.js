@@ -227,7 +227,7 @@ const QUESTIONS = Q.map(([id,s,q,o,a,e]) => ({id,s,q,o,a,e}));
 window.COURSES = window.COURSES || [];
 window.COURSES.push({
   id: "titlereview",
-  draft: true,
+  draft: false,
   title: "Reviewing a Title Search & Understanding Liens",
   subtitle: "Title review · Chain, vesting, liens, judgments and exceptions",
   description: "How to read a title search and commitment: chain of title, how title is held, mortgages, judgments, tax and other liens, exceptions, who has authority to sign, and when to call the underwriter.",

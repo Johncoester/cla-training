@@ -168,7 +168,7 @@ const QUESTIONS = Q.map(([id,s,q,o,a,e]) => ({id,s,q,o,a,e}));
 window.COURSES = window.COURSES || [];
 window.COURSES.push({
   id: "payoffs",
-  draft: true,
+  draft: false,
   title: "Payoffs, Lien Certificates & Florida Estoppels",
   subtitle: "Payoffs · HELOCs · Releases · Municipal liens · Estoppels",
   description: "What a payoff is and how to order and review one, per diem math, HELOC close-outs, releases, judgment and short-sale payoffs, lien certificates and municipal searches, and Florida estoppel certificates.",

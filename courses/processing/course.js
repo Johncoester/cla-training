@@ -807,7 +807,7 @@ const QUESTIONS = [
 window.COURSES = window.COURSES || [];
 window.COURSES.push({
   id: "processing",
-  draft: true,
+  draft: false,
   title: "Day-to-Day Processing",
   subtitle: "Processing · For processors and closers",
   description: "Opening a file, reading title searches and commitments, clearing requirements, payoffs and releases, prorations, HOA and condo files, and surveys.",

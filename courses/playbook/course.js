@@ -309,7 +309,7 @@ const QUESTIONS = Q.map(([id,s,q,o,a,e]) => ({id,s,q,o,a,e}));
 window.COURSES = window.COURSES || [];
 window.COURSES.push({
   id: "playbook",
-  draft: true,
+  draft: false,
   title: "CLA Processor Playbook",
   subtitle: "CLA procedures · From 558 recorded processor calls",
   description: "How CLA processors actually handle wires and funds, balancing, tax prorations, who signs, curative work, payoffs, scheduling, special files, refunds and communication.",

@@ -1,5 +1,5 @@
 // Course: Introduction to Title — for new hires with no real estate background.
-// draft: true means only admins can see it. Set to false (or delete the line) to publish to everyone.
+// draft: false means only admins can see it. Set to false (or delete the line) to publish to everyone.
 (function(){
 const SECTIONS = {
   FN: "Title Basics",
@@ -325,7 +325,7 @@ const QUESTIONS = [
 window.COURSES = window.COURSES || [];
 window.COURSES.push({
   id: "intro-to-title",
-  draft: true,
+  draft: false,
   title: "Introduction to Title",
   subtitle: "Start here · For new team members",
   description: "What a title company does, who does what, who our clients are, the main types of deals, and how to keep money and information safe. No real estate experience needed.",

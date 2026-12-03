@@ -137,7 +137,7 @@ const QUESTIONS = Q.map(([id,s,q,o,a,e]) => ({id,s,q,o,a,e}));
 window.COURSES = window.COURSES || [];
 window.COURSES.push({
   id: "fraud",
-  draft: true,
+  draft: false,
   title: "Fraud Prevention & Seller Verification",
   subtitle: "Wire fraud · POAs · Seller impersonation · Disbursement controls",
   description: "How wire fraud and seller impersonation happen, CLA's rules for wire instructions, powers of attorney and notaries, how to verify sellers, where proceeds may go, and when to escalate.",

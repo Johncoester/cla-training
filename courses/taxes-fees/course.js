@@ -214,7 +214,7 @@ const QUESTIONS = Q.map(([id,s,q,o,a,e]) => ({id,s,q,o,a,e}));
 window.COURSES = window.COURSES || [];
 window.COURSES.push({
   id: "taxesfees",
-  draft: true,
+  draft: false,
   title: "Taxes, Prorations & Recording Fees",
   subtitle: "Prorations · Recording fees · Transfer & recordation taxes · MD, DC, VA, FL",
   description: "How to prorate property taxes in each state, what each county charges to record, and how Maryland, DC, Virginia and Florida transfer, recordation and documentary taxes are figured and who pays them.",

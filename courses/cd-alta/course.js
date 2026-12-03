@@ -674,7 +674,7 @@ const QUESTIONS = [
 window.COURSES = window.COURSES || [];
 window.COURSES.push({
   id: "cd-alta",
-  draft: true,
+  draft: false,
   title: "Reading the Closing Disclosure & ALTA Settlement Statement",
   subtitle: "Closing documents · Processors and closers",
   description: "Page-by-page walkthrough of the Closing Disclosure and the ALTA settlement statement on the same sample loan, with what every section means, what it's used for, and how to reconcile the two before closing.",
