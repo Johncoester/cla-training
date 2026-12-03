@@ -170,7 +170,7 @@ const QUESTIONS = Q.map(([id,s,q,o,a,e]) => ({id,s,q,o,a,e}));
 window.COURSES = window.COURSES || [];
 window.COURSES.push({
   id: "deeds",
-  draft: true,
+  draft: false,
   title: "Deeds",
   subtitle: "Deed types · Maryland deed requirements · Vesting · Who signs",
   description: "What a deed does and when title passes, the types of deeds, what a Maryland deed must include, legal descriptions, how buyers take title, who signs for estates, trusts, companies and bankruptcies, and how signature lines and POAs work.",
