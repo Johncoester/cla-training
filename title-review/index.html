@@ -792,6 +792,8 @@ try { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => speec
 function wireTalk(rev) {
   const log = $("#talkLog"), props = $("#talkProps"), note = $("#talkNote"), input = $("#talkText"), mic = $("#talkMic");
   const history = [];
+  const INTRO = "Hi, I'm here to help you give better feedback for me. Tell me what you liked, didn't like, and what I missed, and I can learn from that and we can talk about it.";
+  let greeted = false;
   const add = (who, text) => { const d = document.createElement("div"); d.className = "msg " + who; d.textContent = text; log.appendChild(d); log.scrollTop = log.scrollHeight; };
   const speak = (text) => {
     if (!$("#talkSpeak").checked || !("speechSynthesis" in window)) return;
@@ -832,6 +834,8 @@ function wireTalk(rev) {
     } catch (e) { note.textContent = e.message; history.pop(); }
     $("#talkSend").disabled = false;
   };
+  add("ai", INTRO);
+  const greet = () => { if (!greeted) { greeted = true; speak(INTRO); } };
   $("#talkSend").addEventListener("click", () => send(input.value));
   input.addEventListener("keydown", (e) => { if (e.key === "Enter") send(input.value); });
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -839,6 +843,11 @@ function wireTalk(rev) {
   let rec = null, heard = "";
   mic.addEventListener("click", () => {
     if (rec) { rec.stop(); return; }
+    if (!greeted && $("#talkSpeak").checked && "speechSynthesis" in window) {
+      // First tap: say the intro, then start listening when it finishes.
+      greeted = true;
+      try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(INTRO); const v = bestVoice(); if (v) u.voice = v; u.onend = () => mic.click(); speechSynthesis.speak(u); note.textContent = ""; return; } catch (e) {}
+    }
     try { speechSynthesis.cancel(); } catch (e) {}
     rec = new SR(); rec.lang = "en-US"; rec.interimResults = true; rec.continuous = false; heard = "";
     rec.onresult = (e) => { heard = [...e.results].map(r => r[0].transcript).join(" "); input.value = heard; };
