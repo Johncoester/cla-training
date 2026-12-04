@@ -769,6 +769,25 @@ function renderResults(rev, fbMap) {
   out.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
 }
 
+/* Pick the most natural-sounding English voice the browser has (Edge "Natural" voices, then Google, then others). */
+function bestVoice() {
+  if (!("speechSynthesis" in window)) return null;
+  const vs = speechSynthesis.getVoices().filter(v => /^en(-|_|$)/i.test(v.lang));
+  if (!vs.length) return null;
+  const rank = (v) => {
+    const n = v.name;
+    if (/Natural/i.test(n) && /(Aria|Jenny|Guy|Ava|Andrew|Emma|Brian)/i.test(n)) return 0;
+    if (/Natural/i.test(n)) return 1;
+    if (/Google US English/i.test(n)) return 2;
+    if (/(Samantha|Ava|Allison|Susan|Zoe)/i.test(n)) return 3;
+    if (/Google/i.test(n)) return 4;
+    if (/en-US/i.test(v.lang)) return 5;
+    return 6;
+  };
+  return vs.sort((a, b) => rank(a) - rank(b))[0];
+}
+try { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices(); } catch (e) {}
+
 /* Talk to the AI (Dec 4 2026): speak or type feedback; the AI proposes changes; the person approves each one. */
 function wireTalk(rev) {
   const log = $("#talkLog"), props = $("#talkProps"), note = $("#talkNote"), input = $("#talkText"), mic = $("#talkMic");
@@ -776,7 +795,7 @@ function wireTalk(rev) {
   const add = (who, text) => { const d = document.createElement("div"); d.className = "msg " + who; d.textContent = text; log.appendChild(d); log.scrollTop = log.scrollHeight; };
   const speak = (text) => {
     if (!$("#talkSpeak").checked || !("speechSynthesis" in window)) return;
-    try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.rate = 1.02; speechSynthesis.speak(u); } catch (e) {}
+    try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); const v = bestVoice(); if (v) u.voice = v; u.rate = 1.0; u.pitch = 1.0; speechSynthesis.speak(u); } catch (e) {}
   };
   const LABEL = { correct: "Correct", wrong: "Wrong", not_needed: "Not needed" };
   const showProps = (list) => {
