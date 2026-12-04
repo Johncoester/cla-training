@@ -49,6 +49,8 @@ Deno.serve(async (req) => {
       case "feedback": return json(await saveFeedback(body));
       case "rules": return json(await getRules());
       case "reparse": return json(await reparse(body.id));
+      case "talk": return json(await talk(body));
+      case "apply": return json(await applyProposal(body));
       case "selftest":
         if (body.token !== SELFTEST_TOKEN) return json({ error: "not found" }, 404);
         return json(await selfTest());
@@ -170,6 +172,90 @@ async function getReference() {
   }
 }
 
+// Standing rules the team approved in "Talk to the AI" conversations.
+async function teamRules() {
+  try {
+    const rows = await sql`select text, reviewer_name, created_at from title_review.suggestions where kind = 'rule' and status = 'active' order by created_at limit 60`;
+    if (!rows.length) return "";
+    return "\n\nQ. TEAM-APPROVED RULES (from team conversations; follow them unless they conflict with sections N-P or the law)\n" +
+      rows.map((r: any, i: number) => `${i + 1}. ${r.text} (${r.reviewer_name || "team"}, ${new Date(r.created_at).toISOString().slice(0, 10)})`).join("\n");
+  } catch (_) { return ""; }
+}
+
+async function callClaude(system: string, messages: any[], maxTokens: number, effort: string) {
+  const ownKey = (Deno.env.get("ANTHROPIC_API_KEY") ?? "").trim();
+  const reqBody = JSON.stringify({ model: MODEL, max_tokens: maxTokens, output_config: { effort }, stream: true, system, messages });
+  const resp = ownKey
+    ? await fetch("https://api.anthropic.com/v1/messages", { method: "POST", headers: { "x-api-key": ownKey, "anthropic-version": "2023-06-01", "content-type": "application/json" }, body: reqBody })
+    : await fetch(RELAY_URL, { method: "POST", headers: { "x-cla-relay-token": RELAY_TOKEN, "content-type": "application/json" }, body: reqBody });
+  if (!resp.ok) { let e: any = {}; try { e = await resp.json(); } catch { /* */ } throw new Error(friendlyApiError(resp.status, e)); }
+  return await readStream(resp, async () => {});
+}
+
+/* ---------------- talk to the AI about a review (Dec 4 2026) ---------------- */
+// A team member says (or types) what is wrong; the AI answers briefly and proposes concrete changes.
+// Nothing is saved until the person approves a proposal (action "apply").
+async function talk(b: any) {
+  const msgs = (Array.isArray(b.messages) ? b.messages : []).slice(-12)
+    .filter((m: any) => (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim())
+    .map((m: any) => ({ role: m.role, content: clip(m.content, 2000) }));
+  if (!msgs.length || msgs[msgs.length - 1].role !== "user") throw new Error("Say or type something first.");
+  const [r] = await sql`select id, file_no, state, tx_type, result from title_review.reviews where id = ${b.review_id}`;
+  if (!r?.result) throw new Error("Open a finished review first.");
+  const rules = await getRules();
+  const findings = (r.result.findings || []).map((f: any) => ({ id: f.id, title: f.title, ctc: f.ctc, classification: f.classification, recording_ref: f.recording_ref, issue: f.issue, action: f.action }));
+  const system = `You are CLA Title & Escrow's Title Review AI, talking with a CLA team member (${clip(b.reviewer_name, 80) || "a reviewer"}) about a review you wrote. They are telling you what is wrong, unnecessary, missing or too long. Your job: understand them, then propose concrete changes for them to approve.
+
+HOW TO TALK: your reply is read aloud. 1 to 3 short, plain sentences. No lists, no headings, no legal lecture. If you are not sure what they mean, ask ONE short question and propose nothing yet. If they ask why you flagged something, explain in one or two sentences, from the documents.
+
+WHAT YOU CAN PROPOSE (each needs their approval):
+- "finding": mark one of the findings below correct, wrong, or not_needed, with a short note in their words.
+- "missed": something the review did not catch (category, priority CRITICAL|HIGH|MEDIUM|LOW, and what/where).
+- "rule": a standing rule for ALL future reviews, written as one clear general sentence (e.g. "When the commitment already requires an HOA payoff, do not make an HOA finding."). Propose a rule only when their point applies beyond this one file. Never a rule that weakens legal accuracy, hides real title defects, or conflicts with CLA's rules below.
+- "layout": anything about how the page looks or is arranged (order, length of display, buttons, columns). Layout changes are decided by John Coester only, so these are saved as a request for John; tell them that.
+
+Reply with ONLY one JSON object: {"reply":"what you say aloud","proposals":[{"type":"finding","finding_id":"F3","verdict":"wrong","note":""},{"type":"missed","category":"","priority":"HIGH","note":""},{"type":"rule","text":""},{"type":"layout","text":""}]}
+Use "proposals":[] when there is nothing to change yet.
+
+THE REVIEW (file ${r.file_no || "no number"}, ${r.state} ${r.tx_type}):
+Headline: ${clip(r.result.summary?.headline, 400)}
+Findings: ${JSON.stringify(findings).slice(0, 12000)}
+No further curative: ${JSON.stringify(r.result.no_curative || []).slice(0, 2000)}
+
+CLA's review rules (for judging whether a rule proposal fits):
+${rules.text.slice(0, 26000)}${await teamRules()}`;
+  const out = await callClaude(system, msgs, 2000, "low");
+  const parsed = parseJson(out.text) || { reply: out.text.slice(0, 600), proposals: [] };
+  const ids = new Set(findings.map((f: any) => f.id));
+  const proposals = (Array.isArray(parsed.proposals) ? parsed.proposals : []).filter((p: any) =>
+    (p.type === "finding" && ids.has(p.finding_id) && ["correct", "wrong", "not_needed"].includes(p.verdict)) ||
+    (p.type === "missed" && clip(p.note, 4000).trim()) || ((p.type === "rule" || p.type === "layout") && clip(p.text, 1000).trim())).slice(0, 6)
+    .map((p: any) => p.type === "finding" ? { ...p, title: findings.find((f: any) => f.id === p.finding_id)?.title } : p);
+  const reply = clip(parsed.reply, 1200);
+  await sql`insert into title_review.talks (review_id, reviewer_name, said, reply, proposals)
+            values (${r.id}, ${clip(b.reviewer_name, 80)}, ${msgs[msgs.length - 1].content}, ${reply}, ${sql.json(proposals)})`;
+  return { reply, proposals };
+}
+
+async function applyProposal(b: any) {
+  const p = b.proposal || {};
+  const who = clip(b.reviewer_name, 80);
+  if (!who) throw new Error("Type your name at the top first.");
+  if (p.type === "finding") {
+    const [r] = await sql`select result from title_review.reviews where id = ${b.review_id}`;
+    const f = (r?.result?.findings || []).find((x: any) => x.id === p.finding_id);
+    if (!f) throw new Error("That finding isn't on this review.");
+    return saveFeedback({ review_id: b.review_id, finding_id: f.id, finding_title: f.title, category: f.category, priority: f.priority, verdict: p.verdict, note: p.note, reviewer_name: who + " (talk)" });
+  }
+  if (p.type === "missed") return saveFeedback({ review_id: b.review_id, verdict: "missed", category: p.category, priority: p.priority, note: p.note, reviewer_name: who + " (talk)" });
+  if (p.type === "rule" || p.type === "layout") {
+    await sql`insert into title_review.suggestions (kind, text, reviewer_name, review_id, status)
+              values (${p.type}, ${clip(p.text, 1000)}, ${who}, ${b.review_id}, ${p.type === "rule" ? "active" : "pending"})`;
+    return { ok: true };
+  }
+  throw new Error("Unknown change.");
+}
+
 /* ---------------- the review ---------------- */
 async function runReview(id: string, forceLow = false) {
   const setProgress = (p: string) => sql`update title_review.reviews set progress = ${p} where id = ${id}`;
@@ -204,7 +290,8 @@ async function runReview(id: string, forceLow = false) {
     await setProgress("Claude is reviewing the file (usually 1-4 minutes)");
 
     const reference = await getReference();
-    const system = reference.text ? `${rules.text}\n\nUNDERWRITER REFERENCE\n${reference.text}` : rules.text;
+    const team = await teamRules();
+    const system = rules.text + team + (reference.text ? `\n\nUNDERWRITER REFERENCE\n${reference.text}` : "");
     // Use a key saved in this project if there is one; otherwise go through the relay in the
     // "test portal" project, where John saved the key on Nov 17 2026.
     const ownKey = (Deno.env.get("ANTHROPIC_API_KEY") ?? "").trim();

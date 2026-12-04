@@ -107,6 +107,16 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .btn:disabled { opacity: .5; cursor: not-allowed; }
 a.btn { display: inline-block; text-decoration: none; white-space: nowrap; }
 td .btn { padding: 6px 12px; font-size: 13px; }
+.talk .log { max-height: 320px; overflow-y: auto; margin: 10px 0; display: flex; flex-direction: column; gap: 8px; }
+.talk .msg { padding: 8px 12px; border-radius: 10px; max-width: 85%; font-size: 14px; line-height: 1.45; }
+.talk .msg.you { align-self: flex-end; background: var(--accent); color: var(--card); }
+.talk .msg.ai { align-self: flex-start; background: var(--bg, #f3f4f6); border: 1px solid var(--line); }
+.talk .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.talk .row input[type=text] { flex: 1; min-width: 200px; }
+.talk .mic[aria-pressed="true"] { background: var(--crit); border-color: var(--crit); }
+.talk .prop { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 6px 0; font-size: 13.5px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.talk .prop b { font-weight: 600; }
+.talk .prop .done { color: var(--low); font-weight: 600; }
 .note { font-size: 13px; color: var(--muted); }
 .warn { background: var(--high-soft); color: var(--ink); border: 1px solid var(--line); border-left: 4px solid var(--high); padding: 10px 14px; border-radius: 6px; font-size: 13.5px; }
 .err { background: var(--crit-soft); border-left: 4px solid var(--crit); padding: 10px 14px; border-radius: 6px; font-size: 13.5px; }
@@ -674,6 +684,20 @@ function renderResults(rev, fbMap) {
       </dl>
     </div>
 
+    <div class="card talk" id="talk">
+      <h2>Talk to the AI about this review</h2>
+      <p class="hint">Tap the microphone and just say what's wrong, too long, or missing, or ask why it flagged something. It answers and suggests the changes; nothing is saved until you click Approve.</p>
+      <div class="log" id="talkLog" aria-live="polite"></div>
+      <div id="talkProps"></div>
+      <div class="row">
+        <button type="button" class="btn mic" id="talkMic" aria-pressed="false">🎤 Talk</button>
+        <input type="text" id="talkText" aria-label="Type instead" placeholder="…or type here, e.g. finding 9 is overkill">
+        <button type="button" class="btn ghost" id="talkSend">Send</button>
+        <label class="note" style="display:flex;gap:4px;align-items:center"><input type="checkbox" id="talkSpeak" checked> Read replies aloud</label>
+      </div>
+      <p class="note" id="talkNote"></p>
+    </div>
+
     ${missed.length ? `<div class="section-title"><h2>What the team missed</h2><span class="note">Items the draft commitment gets wrong or leaves out</span></div>
     <div class="list">${missed.map(f => findingHtml(f, fbMap)).join("")}</div>` : ""}
 
@@ -726,6 +750,7 @@ function renderResults(rev, fbMap) {
   currentFiles = rev.files || [];
 
   out.querySelectorAll(".finding").forEach(el => wireFinding(el, rev));
+  wireTalk(rev);
   out.querySelectorAll(".pagebtn").forEach(b => b.addEventListener("click", () => showPage(b.dataset.file, Number(b.dataset.page))));
   $("#copyNote").addEventListener("click", async () => {
     try { await navigator.clipboard.writeText($("#qnote").textContent); $("#copyNote").textContent = "Copied"; }
@@ -742,6 +767,67 @@ function renderResults(rev, fbMap) {
     $("#mSave").disabled = false;
   });
   out.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+}
+
+/* Talk to the AI (Dec 4 2026): speak or type feedback; the AI proposes changes; the person approves each one. */
+function wireTalk(rev) {
+  const log = $("#talkLog"), props = $("#talkProps"), note = $("#talkNote"), input = $("#talkText"), mic = $("#talkMic");
+  const history = [];
+  const add = (who, text) => { const d = document.createElement("div"); d.className = "msg " + who; d.textContent = text; log.appendChild(d); log.scrollTop = log.scrollHeight; };
+  const speak = (text) => {
+    if (!$("#talkSpeak").checked || !("speechSynthesis" in window)) return;
+    try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.rate = 1.02; speechSynthesis.speak(u); } catch (e) {}
+  };
+  const LABEL = { correct: "Correct", wrong: "Wrong", not_needed: "Not needed" };
+  const showProps = (list) => {
+    props.innerHTML = "";
+    list.forEach(p => {
+      const d = document.createElement("div"); d.className = "prop";
+      const what = p.type === "finding" ? `<b>Mark ${esc(p.finding_id)} "${esc(p.title || "")}" as ${esc(LABEL[p.verdict] || p.verdict)}</b>${p.note ? " · " + esc(p.note) : ""}`
+        : p.type === "missed" ? `<b>Add missed item (${esc(p.priority || "")}, ${esc(p.category || "")})</b> · ${esc(p.note)}`
+        : p.type === "rule" ? `<b>New rule for all reviews:</b> ${esc(p.text)}`
+        : `<b>Layout request for John:</b> ${esc(p.text)}`;
+      d.innerHTML = `<span style="flex:1">${what}</span><button type="button" class="btn" data-a="1">${p.type === "layout" ? "Send to John" : "Approve"}</button><button type="button" class="btn ghost" data-s="1">Skip</button>`;
+      $("[data-s]", d).addEventListener("click", () => d.remove());
+      $("[data-a]", d).addEventListener("click", async (ev) => {
+        if (!reviewer()) { note.textContent = "Type your name at the top first."; $("#reviewer").focus(); return; }
+        ev.target.disabled = true;
+        try {
+          await api("apply", { review_id: rev.id, reviewer_name: reviewer(), proposal: p });
+          d.querySelectorAll("button").forEach(b => b.remove());
+          d.insertAdjacentHTML("beforeend", `<span class="done">${p.type === "layout" ? "Sent to John" : "Saved"}</span>`);
+        } catch (e) { note.textContent = e.message; ev.target.disabled = false; }
+      });
+      props.appendChild(d);
+    });
+  };
+  const send = async (text) => {
+    text = (text || "").trim(); if (!text) return;
+    if (!reviewer()) { note.textContent = "Type your name at the top first, so changes are credited to you."; $("#reviewer").focus(); return; }
+    add("you", text); history.push({ role: "user", content: text }); input.value = ""; note.textContent = "Thinking…";
+    $("#talkSend").disabled = true;
+    try {
+      const out = await api("talk", { review_id: rev.id, reviewer_name: reviewer(), messages: history });
+      history.push({ role: "assistant", content: out.reply });
+      add("ai", out.reply); speak(out.reply); showProps(out.proposals || []); note.textContent = "";
+    } catch (e) { note.textContent = e.message; history.pop(); }
+    $("#talkSend").disabled = false;
+  };
+  $("#talkSend").addEventListener("click", () => send(input.value));
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") send(input.value); });
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { mic.disabled = true; mic.title = "Voice needs Chrome or Edge. You can type instead."; return; }
+  let rec = null, heard = "";
+  mic.addEventListener("click", () => {
+    if (rec) { rec.stop(); return; }
+    try { speechSynthesis.cancel(); } catch (e) {}
+    rec = new SR(); rec.lang = "en-US"; rec.interimResults = true; rec.continuous = false; heard = "";
+    rec.onresult = (e) => { heard = [...e.results].map(r => r[0].transcript).join(" "); input.value = heard; };
+    rec.onerror = (e) => { note.textContent = e.error === "not-allowed" ? "Allow the microphone in your browser (the icon in the address bar), or type instead." : "Didn't catch that. Try again or type."; };
+    rec.onend = () => { mic.setAttribute("aria-pressed", "false"); mic.textContent = "🎤 Talk"; rec = null; if (heard.trim()) send(heard); };
+    mic.setAttribute("aria-pressed", "true"); mic.textContent = "■ Stop"; note.textContent = "Listening…";
+    rec.start();
+  });
 }
 
 function findingHtml(f, fbMap) {
