@@ -218,6 +218,7 @@ ol.qs { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 14px;
         <label><input type="radio" name="need" value="review" checked> <span><strong>Title review</strong><br><span class="note">Checks the search and commitment against CLA's rules.</span></span></label>
         <label><input type="radio" name="need" value="deed"> <span><strong>Title review + deed prep</strong><br><span class="note">Also drafts the deed in CLA's wording and runs the deed checklist.</span></span></label>
         <label><input type="radio" name="need" value="deed_only"> <span><strong>Deed only (no contract)</strong><br><span class="note">No sale: adding or removing someone, a gift, after a divorce, into a trust or LLC.</span></span></label>
+        <label><input type="radio" name="need" value="survey"> <span><strong>Survey only</strong><br><span class="note">Reviews a survey or location drawing by itself. No title search needed.</span></span></label>
       </div>
       <div class="needbox" id="needBox"></div>
       <fieldset class="intake hidden" id="intake">
@@ -294,6 +295,12 @@ ol.qs { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 14px;
           <strong>Search package</strong><span class="req">Required</span>
           <span class="opt">Abstract, run sheet, deeds, DOTs, judgments, taxes</span>
           <input type="file" accept="application/pdf" multiple id="f-search">
+          <ul></ul>
+        </div>
+        <div class="drop hidden" data-slot="survey" tabindex="0" role="button" aria-label="Upload survey">
+          <strong>Survey</strong><span class="req">Required</span>
+          <span class="opt">Survey, location drawing or ALTA/NSPS survey</span>
+          <input type="file" accept="application/pdf" multiple id="f-survey">
           <ul></ul>
         </div>
         <div class="drop" data-slot="commitment" tabindex="0" role="button" aria-label="Upload draft commitment">
@@ -392,7 +399,7 @@ const FN = CFG.url + "/functions/v1/title-review";
 const DEED_FN = CFG.url + "/functions/v1/deed-prep";
 const BUCKET = "title-review";
 const sb = window.supabase ? window.supabase.createClient(CFG.url, CFG.key) : null;
-const files = { search: [], commitment: [], contract: [], other: [] };
+const files = { search: [], commitment: [], contract: [], other: [], survey: [] };
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -432,19 +439,22 @@ function showView(v) {
 /* what the user needs decides what they must upload (John, Nov 19: "make sure you ask user what they need to upload") */
 const NEED_TEXT = {
   review: '<strong>Upload:</strong> the <strong>search package</strong> (required). Add the <strong>draft commitment</strong> if you have one, so the AI can list what the team missed.',
+  survey: '<strong>Upload:</strong> the <strong>survey</strong> or location drawing (required). No title search is needed. To have the legal description and exceptions compared, add the <strong>commitment</strong>, vesting deed or plat under Other documents.',
   deed_only: '<strong>Fill in the deed request below</strong>, then upload the <strong>search package</strong> (required: it has the vesting deed and legal description). Add the client\'s email, IDs, divorce decree, trust or LLC papers, or estate papers under Other documents.',
   deed: '<strong>Upload:</strong> the <strong>search package</strong> and the <strong>sales contract</strong> with all addenda (both required). Add the <strong>draft commitment</strong> if you have one. If a seller is an estate, trust or company, or an owner has died, add those papers under Other documents (letters of administration, death certificate, trust certification, LLC resolution).',
 };
 const need = () => (document.querySelector('input[name="need"]:checked') || {}).value || "review";
 function renderNeed() {
-  const deed = need() === "deed", only = need() === "deed_only";
+  const deed = need() === "deed", only = need() === "deed_only", survey = need() === "survey";
   $("#needBox").innerHTML = NEED_TEXT[need()];
   $('.drop[data-slot="contract"]').classList.toggle("hidden", !deed);
-  $('.drop[data-slot="commitment"]').classList.toggle("hidden", only);
+  $('.drop[data-slot="commitment"]').classList.toggle("hidden", only || survey);
+  $('.drop[data-slot="search"]').classList.toggle("hidden", survey);
+  $('.drop[data-slot="survey"]').classList.toggle("hidden", !survey);
   $("#intake").classList.toggle("hidden", !only);
-  $("#reviewOnly").classList.toggle("hidden", only);
-  $("#otherHint").textContent = only ? "Client's email, IDs, divorce decree, trust or LLC papers, estate papers" : deed ? "Estate, trust or company papers, death certificates, update search, survey" : "Update search, contract, lender instructions, survey, payoffs";
-  $("#run").textContent = only ? "Prepare deed" : deed ? "Run review + prepare deed" : "Run review";
+  $("#reviewOnly").classList.toggle("hidden", only || survey);
+  $("#otherHint").textContent = survey ? "Optional: commitment, vesting deed or plat to compare against the survey" : only ? "Client's email, IDs, divorce decree, trust or LLC papers, estate papers" : deed ? "Estate, trust or company papers, death certificates, update search, survey" : "Update search, contract, lender instructions, survey, payoffs";
+  $("#run").textContent = survey ? "Review survey" : only ? "Prepare deed" : deed ? "Run review + prepare deed" : "Run review";
 }
 /* the deed request form: only the boxes that apply to this kind of deed show */
 function fillIntake() {
@@ -555,20 +565,22 @@ function ensurePolling() {
 /* run: upload, start, then free the form for the next file right away */
 $("#form").addEventListener("submit", async (e) => {
   e.preventDefault();
-  if (!files.search.length) { $("#runNote").textContent = "Add the search package first."; return; }
+  const surveyOnly = need() === "survey";
+  if (surveyOnly && !files.survey.length) { $("#runNote").textContent = "Add the survey first."; return; }
+  if (!surveyOnly && !files.search.length) { $("#runNote").textContent = "Add the search package first."; return; }
   if (!reviewer()) { $("#runNote").textContent = "Type your name at the top first, so feedback is credited to you."; $("#reviewer").focus(); return; }
   if (!sb) { $("#runNote").textContent = "The page didn't load fully. Refresh and try again."; return; }
   if (need() === "deed_only") return runDeedOnly();
   const wantDeed = need() === "deed";
   if (wantDeed && !files.contract.length) { $("#runNote").textContent = "Add the sales contract. The deed needs the sellers, buyers and price from it. Your other files are still here."; return; }
-  let all = [...files.search.map(f => ({ f, kind: "search" })), ...files.commitment.map(f => ({ f, kind: "commitment" })), ...(wantDeed ? files.contract : []).map(f => ({ f, kind: "contract" })), ...files.other.map(f => ({ f, kind: "other" }))];
+  let all = surveyOnly ? [...files.survey.map(f => ({ f, kind: "survey" })), ...files.other.map(f => ({ f, kind: "other" }))] : [...files.search.map(f => ({ f, kind: "search" })), ...files.commitment.map(f => ({ f, kind: "commitment" })), ...(wantDeed ? files.contract : []).map(f => ({ f, kind: "contract" })), ...files.other.map(f => ({ f, kind: "other" }))];
   all = await fitSize(all); if (!all) return;
-  const meta = { file_no: $("#fileNo").value.trim(), state: $("#state").value, tx_type: $("#txType").value, underwriter: $("#underwriter").value, notes: $("#notes").value.trim(), reviewer_name: reviewer() };
+  const meta = { file_no: $("#fileNo").value.trim(), state: $("#state").value, tx_type: surveyOnly ? "Survey review" : $("#txType").value, underwriter: $("#underwriter").value, notes: $("#notes").value.trim(), reviewer_name: reviewer() };
   const q = { id: null, file_no: meta.file_no, status: "uploading", progress: "Uploading PDFs", startedAt: Date.now() };
   queue.unshift(q);
   // clear the form so the next file can go in now
-  files.search = []; files.commitment = []; files.contract = []; files.other = [];
-  ["search", "commitment", "contract", "other"].forEach(renderFileList);
+  files.search = []; files.commitment = []; files.contract = []; files.other = []; files.survey = [];
+  ["search", "commitment", "contract", "other", "survey"].forEach(renderFileList);
   $("#fileNo").value = ""; $("#notes").value = "";
   $("#runNote").textContent = "Started. You can add the next file now.";
   renderQueue(); ensurePolling();
@@ -673,7 +685,11 @@ function renderResults(rev, fbMap) {
           ${["CRITICAL", "HIGH", "MEDIUM", "LOW"].map(p => count(p) ? `<span class="chip ${p}">${count(p)} ${p.toLowerCase()}</span>` : "").join("")}
         </div>
       </div>
-      <dl class="facts">
+      ${rev.tx_type === "Survey review" ? `<dl class="facts">
+        <dt>Property</dt><dd>${esc(s.property)}</dd>
+        <dt>Survey</dt><dd>${esc([s.survey_type, s.surveyor, s.survey_date].filter(Boolean).join(" · "))}</dd>
+        ${s.vesting ? `<dt>Vesting</dt><dd>${esc(s.vesting)}</dd>` : ""}
+      </dl>` : `<dl class="facts">
         <dt>Property</dt><dd>${esc(s.property)}</dd>
         <dt>Vesting</dt><dd>${esc(s.vesting)}</dd>
         <dt>Vesting deed</dt><dd class="mono">${esc(s.vesting_deed)}</dd>
@@ -681,7 +697,7 @@ function renderResults(rev, fbMap) {
         <dt>Lender</dt><dd>${esc(s.lender)}</dd>
         <dt>Through date</dt><dd>${esc(s.through_date)}${s.commitment_date ? " · Commitment " + esc(s.commitment_date) : ""}</dd>
         <dt>Counts</dt><dd>${esc(s.open_mortgages)} open mortgage(s)/DOT(s)${s.udots != null ? ", " + esc(s.udots) + " UDOT(s)" : ""}, ${esc(s.judgments_liens)} judgment(s)/lien(s)</dd>
-      </dl>
+      </dl>`}
     </div>
 
     <div class="card talk" id="talk">
@@ -744,7 +760,7 @@ function renderResults(rev, fbMap) {
     ${(rev.files || []).some(f => f.kind === "contract" || /contract/i.test(f.name)) ? `<div class="card"><h2>Deed</h2><p class="note">This file has a sales contract, so the deed can be drafted from it in CLA's wording.</p><a class="btn" href="deed.html?review=${esc(rev.id)}">Prepare deed</a></div>` : ""}
     ${(rev.files || []).length ? `<div class="card"><h2>Uploaded files</h2>
       <p class="hint">The original PDFs for this review. Links work for one hour; reopen the review for fresh links.</p>
-      <ul class="filelist">${rev.files.map(f => `<li>${f.url ? `<a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.name)}</a>` : esc(f.name)} <span class="note">· ${esc({ search: "Search package", commitment: "Draft commitment", contract: "Sales contract", other: "Other document" }[f.kind] || f.kind)}${f.bytes ? " · " + (f.bytes / 1048576).toFixed(1) + " MB" : ""}</span></li>`).join("")}</ul>
+      <ul class="filelist">${rev.files.map(f => `<li>${f.url ? `<a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.name)}</a>` : esc(f.name)} <span class="note">· ${esc({ survey: "Survey", search: "Search package", commitment: "Draft commitment", contract: "Sales contract", other: "Other document" }[f.kind] || f.kind)}${f.bytes ? " · " + (f.bytes / 1048576).toFixed(1) + " MB" : ""}</span></li>`).join("")}</ul>
     </div>` : ""}
     <p class="note">The AI recommends; a reviewer clears every item and gives CTC.${cost != null ? ` Cost of this review: about $${Number(cost).toFixed(2)}.` : ""}</p>`;
   currentFiles = rev.files || [];

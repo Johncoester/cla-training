@@ -65,7 +65,7 @@ Deno.serve(async (req) => {
 /* ---------------- actions ---------------- */
 async function createReview(b: any) {
   const files = Array.isArray(b.files) ? b.files.slice(0, 12) : [];
-  if (!files.length) throw new Error("Add at least the search package.");
+  if (!files.length) throw new Error("Add at least the search package or a survey.");
   const [row] = await sql`
     insert into title_review.reviews (file_no, state, tx_type, underwriter, reviewer_name, notes, status)
     values (${clip(b.file_no, 60)}, ${clip(b.state, 4) || "MD"}, ${clip(b.tx_type, 40)}, ${clip(b.underwriter, 60)},
@@ -80,7 +80,7 @@ async function createReview(b: any) {
     const { data, error } = await sb.storage.from(BUCKET).createSignedUploadUrl(path);
     if (error) throw error;
     uploads.push({ path, token: data.token, signedUrl: data.signedUrl });
-    meta.push({ path, name: clip(f.name, 200), kind: ["search", "commitment", "contract", "other"].includes(f.kind) ? f.kind : "other", bytes: Number(f.bytes) || 0 });
+    meta.push({ path, name: clip(f.name, 200), kind: ["search", "commitment", "contract", "other", "survey"].includes(f.kind) ? f.kind : "other", bytes: Number(f.bytes) || 0 });
   }
   await sql`update title_review.reviews set files = ${sql.json(meta)} where id = ${row.id}`;
   return { id: row.id, uploads };
@@ -272,7 +272,7 @@ async function runReview(id: string, forceLow = false) {
 
     const content: any[] = [];
     const files = (r.files || []) as any[];
-    const order = { search: 0, commitment: 1, contract: 2, other: 3 } as Record<string, number>;
+    const order = { survey: 0, search: 0, commitment: 1, contract: 2, other: 3 } as Record<string, number>;
     files.sort((a, b) => (order[a.kind] ?? 3) - (order[b.kind] ?? 3));
     let totalBytes = 0;
     for (const f of files) {
@@ -281,14 +281,16 @@ async function runReview(id: string, forceLow = false) {
       const { data, error } = await sb.storage.from(BUCKET).createSignedUrl(f.path, 3600);
       if (error || !data?.signedUrl) throw new Error(`Couldn't open "${f.name}". Upload it again.`);
       totalBytes += Number(f.bytes) || 0;
-      const label = f.kind === "search" ? "SEARCH PACKAGE" : f.kind === "commitment" ? "DRAFT COMMITMENT" : f.kind === "contract" ? "SALES CONTRACT" : "OTHER DOCUMENT";
+      const label = f.kind === "survey" ? "SURVEY" : f.kind === "search" ? "SEARCH PACKAGE" : f.kind === "commitment" ? "DRAFT COMMITMENT" : f.kind === "contract" ? "SALES CONTRACT" : "OTHER DOCUMENT";
       content.push({ type: "text", text: `The next document is the ${label}. Its exact file name is "${f.name}".` });
       content.push({ type: "document", source: { type: "url", url: data.signedUrl }, title: clip(f.name, 200) });
     }
     if (totalBytes > 25 * 1024 * 1024) throw new Error("These files add up to more than 25 MB, too much to finish in one run. Leave out the contract or other extras, or split the search package.");
 
     const hasCommitment = files.some((f) => f.kind === "commitment");
-    content.push({ type: "text", text: taskPrompt(r, hasCommitment, corrections, files.map((f) => f.name)) });
+    // Survey only (Victoria, Dec 9 2026): a survey with no search package gets a survey review, not a title review.
+    const surveyOnly = files.some((f) => f.kind === "survey") && !files.some((f) => f.kind === "search");
+    content.push({ type: "text", text: surveyOnly ? surveyPrompt(r, files.map((f) => f.name)) : taskPrompt(r, hasCommitment, corrections, files.map((f) => f.name)) });
     await setProgress("Claude is reviewing the file (usually 1-4 minutes)");
 
     const reference = await getReference();
@@ -346,6 +348,31 @@ async function runReview(id: string, forceLow = false) {
     await sql`update title_review.reviews set status = 'error', progress = '', error = ${String((e as Error)?.message ?? e).slice(0, 1000)},
               raw_output = ${rawText ? rawText.slice(0, 200000) : null}, completed_at = now() where id = ${id}`;
   }
+}
+
+function surveyPrompt(r: any, fileNames: string[]) {
+  return `TASK: SURVEY REVIEW ONLY
+Review the survey (or location drawing) the way a senior CLA title examiner would. No title search was uploaded, so do NOT make findings about missing searches, judgments, liens, mortgages, taxes, bankruptcy or commitment requirements. File: ${r.file_no || "(none)"}. State: ${r.state}. Underwriter: ${r.underwriter}.
+${r.notes ? "Notes from the team: " + r.notes : ""}
+Check, following section H of the rules:
+1. What it is: boundary survey, ALTA/NSPS survey, or location drawing (a location drawing cannot establish boundaries); surveyor, license/seal and signature, date (older than 6 months?), who it is certified to, property address, lot/block/subdivision/plat reference, area.
+2. What it shows: fences, walls, sheds, driveways, decks, buildings or other improvements on or over a property line (ours onto a neighbor, or a neighbor's onto ours); building restriction line or setback violations; easements and rights of way (utility, drainage, access) and anything built inside them; shared driveways or party walls; gaps or overlaps; access to a public road; water, wetlands, flood zone notes; cemeteries; anything marked by the surveyor as a note or exception.
+3. If other documents were uploaded (commitment, vesting deed, plat): compare the legal description, lot and plat reference, and whether each matter the survey shows is already a Schedule B-II exception. If none was uploaded, say once in "questions" that the legal description could not be compared; do not make that a finding.
+4. For each real matter, write the exception wording to add to the commitment in "action" (e.g. "Fence not on true line: rights of others in the strip, as shown on location drawing by X dated Y").
+Read the drawing carefully. If a dimension, label or line is not readable, answer VERIFY and say what to confirm with the surveyor; never guess a measurement. A clean survey has few or no findings; say so plainly in the headline.
+
+For "pages", give the exact file name (one of: ${fileNames.map((n) => `"${n}"`).join(", ")}) and the PDF page number (1 = first page of that file). One or two short sentences per text field. At most 12 findings; category is "Survey/Boundary" unless another fits better.
+
+Reply with ONLY one JSON object, no other text, in this shape:
+{"summary":{"property":"","county":"","survey_type":"Boundary survey|ALTA/NSPS survey|Location drawing|Other","surveyor":"","survey_date":"","vesting":"","overall":"ready|curative_needed|escalate","headline":"one plain sentence on what the survey shows"},
+"findings":[{"id":"F1","priority":"CRITICAL|HIGH|MEDIUM|LOW","category":"Survey/Boundary","classification":"OWNERSHIP/CURATIVE|COMMITMENT CORRECTION|UNDERWRITER REVIEW|ADMINISTRATIVE ONLY|NOT NEEDED","who":"Seller|Buyer|Property|Other","ctc":"BLOCKING|CONDITIONAL|NON-BLOCKING","title":"","issue":"","reasoning":"","documents_required":"","action":"","underwriter_review":false,"team_missed":false,"source":"","pages":[{"file":"exact file name","page":1}],"confidence":"high|medium|low"}],
+"commitment_check":[],"search_status":[],
+"outstanding":["each survey item still to resolve before CTC, with BLOCKING or CONDITIONAL"],
+"no_curative":[{"item":"","reason":""}],
+"questions":[""],
+"qualia_note":"Survey review note for Qualia: survey type, surveyor, date, what it shows, exceptions to add",
+"qualia_tasks":[""]}
+Order findings BLOCKING first, then CONDITIONAL, then NON-BLOCKING.`;
 }
 
 function taskPrompt(r: any, hasCommitment: boolean, corrections: any[], fileNames: string[]) {
