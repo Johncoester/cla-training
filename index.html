@@ -605,7 +605,7 @@ $("#form").addEventListener("submit", async (e) => {
   if (wantDeed && !files.contract.length) { $("#runNote").textContent = "Add the sales contract. The deed needs the sellers, buyers and price from it. Your other files are still here."; return; }
   let all = entityOnly ? [...files.entity.map(f => ({ f, kind: "entity" })), ...files.other.map(f => ({ f, kind: "other" }))] : surveyOnly ? [...files.survey.map(f => ({ f, kind: "survey" })), ...files.other.map(f => ({ f, kind: "other" }))] : [...files.search.map(f => ({ f, kind: "search" })), ...files.commitment.map(f => ({ f, kind: "commitment" })), ...(wantDeed ? files.contract : []).map(f => ({ f, kind: "contract" })), ...files.other.map(f => ({ f, kind: "other" }))];
   all = await fitSize(all); if (!all) return;
-  const meta = { file_no: $("#fileNo").value.trim(), state: $("#state").value, tx_type: entityOnly ? "Entity review" : surveyOnly ? "Survey review" : $("#txType").value, underwriter: $("#underwriter").value, notes: (entityOnly ? "Deal type: " + $("#txType").value + ". " : "") + $("#notes").value.trim(), reviewer_name: reviewer() };
+  const meta = { file_no: $("#fileNo").value.trim(), state: $("#state").value, tx_type: entityOnly ? "Entity review" : surveyOnly ? "Survey review" : $("#txType").value, underwriter: $("#underwriter").value, notes: (entityOnly ? "Deal type: " + $("#txType").value + ". Today's date: " + new Date().toISOString().slice(0, 10) + ". " : "") + $("#notes").value.trim(), reviewer_name: reviewer() };
   const q = { id: null, file_no: meta.file_no, status: "uploading", progress: "Uploading PDFs", startedAt: Date.now() };
   queue.unshift(q);
   // clear the form so the next file can go in now
