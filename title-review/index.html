@@ -716,7 +716,7 @@ function renderResults(rev, fbMap) {
         ${survey ? `<div><b>Survey</b>${esc([s.survey_type, s.surveyor, s.survey_date].filter(Boolean).join(" · "))}</div>` : `
         <div><b>Vesting</b>${esc(s.vesting || "")}${s.vesting_deed ? `<small class="mono">${esc(s.vesting_deed)}</small>` : ""}</div>
         <div><b>Open DOTs</b>${esc(s.open_mortgages ?? "–")}${s.udots != null ? " · UDOT " + esc(s.udots) : ""}<small>Judgments / liens: ${esc(s.judgments_liens ?? "–")}</small></div>
-        <div><b>Searches pending</b>${pending.length ? esc(pending.join(", ")) : "None"}${s.through_date ? `<small>Through ${esc(s.through_date)}</small>` : ""}</div>`}
+        <div><b>Searches pending</b>${pending.length > 3 ? pending.length + " pending" : pending.length ? esc(pending.join(", ")) : "None"}${s.through_date ? `<small>Through ${esc(s.through_date)}</small>` : ""}</div>`}
       </div>
     </div>
 
