@@ -182,6 +182,27 @@ dl.facts dd { margin: 0; overflow-wrap: anywhere; }
 .cklist td { vertical-align: top; }
 .cklist tr.done > td:not(:first-child) { opacity: .45; text-decoration: line-through; }
 .cklist .ckdone { width: 17px; height: 17px; }
+.trk { margin-top: 5px; font-size: 12.5px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.trk .trk-note { color: var(--muted); flex-basis: 100%; }
+.chip.trk-working { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+.chip.trk-waiting { background: var(--med-soft); color: var(--med); border-color: transparent; }
+.chip.trk-done { background: var(--low-soft); color: var(--low); border-color: transparent; }
+.chip.trk-late { background: var(--crit-soft); color: var(--crit); border-color: transparent; }
+.fu { border: 1px solid var(--line); border-radius: 8px; background: var(--card); padding: 12px; margin-bottom: 10px; }
+.fu h3 { font: 600 14px var(--font-body); margin: 0 0 8px; }
+.fu .fu-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.fu .fu-btns .btn { padding: 7px 12px; font-size: 13px; }
+.fu .fu-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 10px; }
+.fu .fu-fields label { font-size: 12.5px; color: var(--muted); display: block; }
+.fu .fu-fields input { width: 100%; margin-top: 3px; }
+.fu ul.fu-notes { list-style: none; margin: 0 0 10px; padding: 0; font-size: 13px; }
+.fu ul.fu-notes li { padding: 5px 0; border-top: 1px solid var(--line); }
+.fu ul.fu-notes li.auto { color: var(--muted); font-style: italic; }
+.fu ul.fu-notes .when { color: var(--muted); font-size: 12px; margin-right: 6px; }
+.fu .fu-add { display: flex; gap: 8px; align-items: flex-start; }
+.fu .fu-add textarea { flex: 1; min-height: 38px; }
+.fu .fu-msg { font-size: 12.5px; color: var(--crit); margin-top: 6px; min-height: 1em; }
+.histtrk { display: block; color: var(--muted); font-size: 12px; }
 .cklist tr.ckmore > td { background: var(--paper); padding: 10px; }
 .cklist tr.ckmore .finding { margin: 0; }
 .linkbtn { border: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; font-size: 13px; padding: 0 0 0 4px; text-decoration: underline; white-space: nowrap; }
@@ -229,6 +250,7 @@ ol.qs { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 14px;
   </div>
 </header>
 
+<datalist id="fuWho"><option>Underwriter</option><option>Seller</option><option>Buyer</option><option>Lender</option><option>Payoff lender</option><option>Agent</option><option>Attorney</option><option>HOA / condo</option><option>Abstractor</option></datalist>
 <main class="wrap">
   <section class="view active" id="view-review">
     <form class="card" id="form">
@@ -417,6 +439,7 @@ ol.qs { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 14px;
 <script type="module">
   import * as R from './title-review/js/data/deed-request.js?v=202611202300';
   window.DeedRequest = R; window.dispatchEvent(new Event('deedrequest-ready'));
+  import('./title-review/js/data/checklist-pdf.js?v=202612161400').then((m) => { window.ChecklistPdf = m; }).catch(() => { /* the Download PDF button then asks for a refresh */ });
   import('./title-review/js/data/pdf-shrink.js?v=202611211100').then((m) => { window.PdfShrink = m; }).catch(() => { /* big files then get the plain size message */ });
 </script>
 <script>
@@ -438,6 +461,14 @@ async function dapi(action, data = {}) {
   const r = await fetch(DEED_FN, { method: "POST", headers: { "Content-Type": "application/json", apikey: CFG.key }, body: JSON.stringify({ action, ...data }) });
   let out = {}; try { out = await r.json(); } catch (e) {}
   if (!r.ok || out.error) throw new Error(out.error || "The deed service didn't answer. Wait a moment and try again.");
+  return out;
+}
+// follow-up tracking on checklist items is its own small service (John, Dec 16 2026)
+const TRACK_FN = CFG.url + "/functions/v1/title-track";
+async function tapi(action, data = {}) {
+  const r = await fetch(TRACK_FN, { method: "POST", headers: { "Content-Type": "application/json", apikey: CFG.key }, body: JSON.stringify({ action, ...data }) });
+  let out = {}; try { out = await r.json(); } catch (e) {}
+  if (!r.ok || out.error) throw new Error(out.error || "Follow-up tracking didn't answer. Wait a moment and try again.");
   return out;
 }
 async function api(action, data = {}) {
@@ -743,16 +774,16 @@ function renderResults(rev, fbMap) {
     </div>` : ""}
 
     <div class="card" style="padding:12px 14px">
-      <div class="section-title" style="padding:4px 8px 8px"><h2>Curative checklist</h2><span class="note">Click Details to see the reasoning and mark it Correct, Wrong or Not needed.</span></div>
+      <div class="section-title" style="padding:4px 8px 8px"><h2>Curative checklist</h2><span class="note">Click Details to add follow-up notes, see the reasoning, or mark it Correct, Wrong or Not needed.</span><button type="button" class="btn ghost" id="ckPdf" style="padding:6px 12px;font-size:13px">Download PDF</button></div>
       ${findings.length ? `<div class="tablewrap"><table class="cklist"><thead><tr><th>Done</th><th>Item</th><th>Who</th><th>Payoff</th><th>Release</th><th>When</th><th>What to do</th></tr></thead><tbody>
       ${findings.map(f => `<tr class="ck${done.includes(f.id) ? " done" : ""}" data-id="${esc(f.id)}">
         <td><input type="checkbox" class="ckdone" aria-label="Cleared: ${esc(f.title)}" ${done.includes(f.id) ? "checked" : ""}></td>
-        <td><b>${esc(f.title)}</b>${f.recording_ref ? `<small class="mono">${esc(f.recording_ref)}</small>` : ""}${f.team_missed ? ' <span class="chip missed">Team missed</span>' : ""}${fbMap[f.id]?.verdict ? ` <span class="note">· marked ${esc(String(fbMap[f.id].verdict).replace("_", " "))}</span>` : ""}</td>
+        <td><b>${esc(f.title)}</b>${f.recording_ref ? `<small class="mono">${esc(f.recording_ref)}</small>` : ""}${f.team_missed ? ' <span class="chip missed">Team missed</span>' : ""}${fbMap[f.id]?.verdict ? ` <span class="note">· marked ${esc(String(fbMap[f.id].verdict).replace("_", " "))}</span>` : ""}<div class="trk" data-trk="${esc(f.id)}"></div></td>
         <td>${esc(f.who || "")}</td><td>${yn(f.payoff)}</td><td>${yn(f.release)}</td>
         <td>${f.ctc ? `<span class="chip ctc-${esc(f.ctc)}">${esc(WHEN[f.ctc] || f.ctc)}</span>` : `<span class="chip ${esc(f.priority)}">${esc(f.priority || "")}</span>`}</td>
         <td>${esc(f.action || f.issue || "")} <button type="button" class="linkbtn" data-more aria-expanded="false">Details</button></td>
       </tr>
-      <tr class="ckmore hidden"><td colspan="7">${findingHtml(f, fbMap)}</td></tr>`).join("")}
+      <tr class="ckmore hidden"><td colspan="7"><div class="fu" data-fu="${esc(f.id)}"></div>${findingHtml(f, fbMap)}</td></tr>`).join("")}
       </tbody></table></div>` : '<p class="note" style="padding:0 8px 8px">Nothing to clear. No findings on this file.</p>'}
     </div>
 
@@ -809,12 +840,9 @@ function renderResults(rev, fbMap) {
     const more = b.closest("tr").nextElementSibling, open = more.classList.toggle("hidden") === false;
     b.setAttribute("aria-expanded", String(open)); b.textContent = open ? "Hide" : "Details";
   }));
-  // "Done" ticks are remembered in this browser only.
-  out.querySelectorAll(".ckdone").forEach(c => c.addEventListener("change", () => {
-    const tr = c.closest("tr"); tr.classList.toggle("done", c.checked);
-    const ids = [...out.querySelectorAll(".ckdone:checked")].map(x => x.closest("tr").dataset.id);
-    try { localStorage.setItem("clatr_done_" + rev.id, JSON.stringify(ids)); } catch (e) {}
-  }));
+  // "Done" ticks, who is working on an item, what it is waiting on and notes are shared with the whole team.
+  wireTracking(rev, findings, done);
+  $("#ckPdf").addEventListener("click", () => downloadChecklistPdf(rev, findings));
   currentFiles = rev.files || [];
 
   out.querySelectorAll(".finding").forEach(el => wireFinding(el, rev));
@@ -924,6 +952,148 @@ function wireTalk(rev) {
     mic.setAttribute("aria-pressed", "true"); mic.textContent = "■ Stop"; note.textContent = "Listening…";
     rec.start();
   });
+}
+
+/* ---------- follow-up tracking on checklist items (John, Dec 16 2026) ---------- */
+const TRK_LABEL = { open: "Not started", working: "Working on it", waiting: "Waiting", done: "Done" };
+let trk = { reviewId: null, items: {}, notes: {}, localDone: [] };
+const shortDate = (d) => { const t = new Date(String(d).length <= 10 ? d + "T12:00:00" : d); return isNaN(t) ? "" : t.toLocaleDateString("en-US", { month: "short", day: "numeric" }); };
+const todayIso = () => { const t = new Date(); return t.getFullYear() + "-" + String(t.getMonth() + 1).padStart(2, "0") + "-" + String(t.getDate()).padStart(2, "0"); };
+const trkOf = (id) => trk.items[id] || { status: trk.localDone.includes(id) ? "done" : "open" };
+const trkStatusText = (t) => t.status === "waiting" ? "Waiting" + (t.waiting_on ? " on " + t.waiting_on : "") : TRK_LABEL[t.status];
+// one plain line that says where an item stands, used in the PDF
+function trkLine(id) {
+  const t = trkOf(id);
+  if (t.status === "open" && !t.owner && !t.follow_up) return "";
+  const parts = [trkStatusText(t)];
+  if (t.owner) parts.push(t.owner);
+  if (t.follow_up && t.status !== "done") parts.push("follow up " + shortDate(t.follow_up));
+  return parts.join(" - ");
+}
+function setTrk(out) {
+  trk.items = {}; trk.notes = {};
+  (out.items || []).forEach(x => { trk.items[x.finding_id] = x; });
+  (out.notes || []).forEach(n => { (trk.notes[n.finding_id] = trk.notes[n.finding_id] || []).push(n); });
+}
+function forgetLocalDone(rev, id) {
+  if (!trk.localDone.includes(id)) return;
+  trk.localDone = trk.localDone.filter(x => x !== id);
+  try { localStorage.setItem("clatr_done_" + rev.id, JSON.stringify(trk.localDone)); } catch (e) {}
+}
+function paintTracking(rev, findings) {
+  const out = $("#results");
+  findings.forEach(f => {
+    const t = trkOf(f.id), notes = trk.notes[f.id] || [], human = notes.filter(n => !n.auto);
+    const tr = out.querySelector(`tr.ck[data-id="${CSS.escape(f.id)}"]`); if (!tr) return;
+    tr.classList.toggle("done", t.status === "done");
+    const box = tr.querySelector(".ckdone"); if (box) box.checked = t.status === "done";
+    const late = t.follow_up && t.status !== "done" && t.follow_up < todayIso();
+    const last = human[human.length - 1];
+    const line = out.querySelector(`.trk[data-trk="${CSS.escape(f.id)}"]`);
+    if (line) line.innerHTML = (t.status !== "open" || t.owner ? `<span class="chip trk-${esc(t.status)}">${esc(trkStatusText(t))}${t.owner ? " · " + esc(t.owner) : ""}</span>` : "")
+      + (t.follow_up && t.status !== "done" ? `<span class="chip ${late ? "trk-late" : ""}">${late ? "Follow-up overdue: " : "Follow up "}${esc(shortDate(t.follow_up))}</span>` : "")
+      + (last ? `<span class="trk-note">${esc(last.by_name || "")}: ${esc(last.note.length > 140 ? last.note.slice(0, 140) + "…" : last.note)}${human.length > 1 ? ` (+${human.length - 1} more)` : ""}</span>` : "");
+    const fu = out.querySelector(`.fu[data-fu="${CSS.escape(f.id)}"]`); if (!fu) return;
+    const draft = fu.querySelector("textarea")?.value || "";
+    fu.innerHTML = `<h3>Follow-up on this item</h3>
+      <div class="fu-btns">
+        <button type="button" class="btn ${t.status === "working" ? "" : "ghost"}" data-st="working">I'm working on this</button>
+        <button type="button" class="btn ${t.status === "waiting" ? "" : "ghost"}" data-st="waiting">Waiting on someone</button>
+        <button type="button" class="btn ${t.status === "done" ? "" : "ghost"}" data-st="done">Done</button>
+        ${t.status !== "open" ? '<button type="button" class="btn ghost" data-st="open">Not started</button>' : ""}
+      </div>
+      <div class="fu-fields">
+        <label>Who is working on it<input type="text" data-f="owner" value="${esc(t.owner || "")}" placeholder="Nobody yet" autocomplete="off"></label>
+        <label>Waiting on<input type="text" data-f="waiting_on" value="${esc(t.waiting_on || "")}" list="fuWho" placeholder="e.g. Underwriter" autocomplete="off"></label>
+        <label>Follow up on<input type="date" data-f="follow_up" value="${esc(t.follow_up || "")}"></label>
+      </div>
+      ${notes.length ? `<ul class="fu-notes">${notes.map(n => `<li class="${n.auto ? "auto" : ""}"><span class="when">${esc(shortDate(n.created_at))}</span><b>${esc(n.by_name || "")}</b>${n.auto ? " " : ": "}${esc(n.note)}</li>`).join("")}</ul>` : '<p class="note" style="margin:0 0 10px">No notes yet. Add one so the next person knows where this stands.</p>'}
+      <div class="fu-add"><textarea placeholder="Add a note, e.g. Called the underwriter, waiting to hear back" aria-label="Follow-up note"></textarea><button type="button" class="btn" data-add>Add note</button></div>
+      <div class="fu-msg" role="status"></div>`;
+    if (draft) fu.querySelector("textarea").value = draft;
+    const msg = (m) => { fu.querySelector(".fu-msg").textContent = m || ""; };
+    const send = async (action, data) => {
+      if (!reviewer()) { msg("Type your name at the top first, so the team knows who this is."); $("#reviewer").focus(); return false; }
+      try { setTrk(await tapi(action, { review_id: rev.id, finding_id: f.id, by: reviewer(), ...data })); forgetLocalDone(rev, f.id); paintTracking(rev, findings); return true; }
+      catch (e) { msg(e.message); return false; }
+    };
+    fu.querySelectorAll("[data-st]").forEach(b => b.addEventListener("click", () => {
+      const st = b.dataset.st, extra = {};
+      if (st === "waiting") {
+        const w = fu.querySelector('[data-f="waiting_on"]');
+        if (!w.value.trim()) { msg("Type who you are waiting on (for example Underwriter), then click Waiting on someone."); w.focus(); return; }
+        extra.waiting_on = w.value.trim();
+      }
+      send("set", { status: st, ...extra });
+    }));
+    fu.querySelectorAll("[data-f]").forEach(inp => inp.addEventListener("change", () => {
+      const k = inp.dataset.f, v = inp.value.trim();
+      if (k === "waiting_on") { if (v) send("set", { status: "waiting", waiting_on: v }); else if (t.status === "waiting") send("set", { status: "working" }); }
+      else send("set", { [k]: v });
+    }));
+    fu.querySelector("[data-add]").addEventListener("click", async () => {
+      const ta = fu.querySelector("textarea"), v = ta.value.trim();
+      if (!v) { msg("Type the note first."); ta.focus(); return; }
+      ta.value = ""; if (!(await send("note", { note: v }))) fu.querySelector("textarea").value = v;
+    });
+  });
+}
+async function wireTracking(rev, findings, localDone) {
+  trk = { reviewId: rev.id, items: {}, notes: {}, localDone: localDone || [] };
+  const out = $("#results");
+  out.querySelectorAll(".ckdone").forEach(c => c.addEventListener("change", async () => {
+    const id = c.closest("tr").dataset.id;
+    if (!reviewer()) {
+      c.checked = !c.checked; $("#reviewer").focus();
+      const l = out.querySelector(`.trk[data-trk="${CSS.escape(id)}"]`); if (l) l.innerHTML = '<span class="chip trk-late">Type your name at the top first</span>';
+      return;
+    }
+    try { setTrk(await tapi("set", { review_id: rev.id, finding_id: id, by: reviewer(), status: c.checked ? "done" : "open" })); forgetLocalDone(rev, id); }
+    catch (e) { c.checked = !c.checked; }
+    if (trk.reviewId === rev.id) paintTracking(rev, findings);
+  }));
+  paintTracking(rev, findings);
+  try { const got = await tapi("get", { review_id: rev.id }); if (trk.reviewId !== rev.id) return; setTrk(got); paintTracking(rev, findings); } catch (e) { /* the checklist still works without tracking */ }
+}
+
+/* ---------- Download PDF of the curative checklist (John, Dec 16 2026) ---------- */
+let jsPdfLoading = null;
+function loadJsPdf() {
+  if (window.jspdf?.jsPDF) return Promise.resolve(window.jspdf.jsPDF);
+  return jsPdfLoading = jsPdfLoading || new Promise((res, rej) => {
+    const sc = document.createElement("script");
+    sc.src = "https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js";
+    sc.onload = () => window.jspdf?.jsPDF ? res(window.jspdf.jsPDF) : rej(new Error("The PDF tool didn't load."));
+    sc.onerror = () => { jsPdfLoading = null; rej(new Error("The PDF tool didn't load. Check your connection and try again.")); };
+    document.head.appendChild(sc);
+  });
+}
+function checklistPdfData(rev, findings) {
+  const s = (rev.result || {}).summary || {}, YN = { YES: "Yes", NO: "No", VERIFY: "Verify" }, WHEN = { BLOCKING: "Before closing", CONDITIONAL: "At closing", "NON-BLOCKING": "No block" };
+  const entity = rev.tx_type === "Entity review", survey = rev.tx_type === "Survey review";
+  const long = (d) => { const t = new Date(d); return isNaN(t) ? "" : t.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }); };
+  const facts = [["Property", s.property]];
+  if (entity) facts.push(["Entity", [s.entity_name, s.entity_type, s.state_formed, s.managed_by].filter(Boolean).join(", ")], ["Good standing", [s.good_standing, s.good_standing_date].filter(Boolean).join(", ")]);
+  else if (survey) facts.push(["Survey", [s.survey_type, s.surveyor, s.survey_date].filter(Boolean).join(", ")]);
+  else facts.push(["Vesting", [s.vesting, s.vesting_deed].filter(Boolean).join(" - ")], ["Open DOTs", s.open_mortgages != null ? String(s.open_mortgages) + (s.udots != null ? ", UDOT " + s.udots : "") : ""], ["Judgments / liens", s.judgments_liens != null ? String(s.judgments_liens) : ""]);
+  return {
+    company: "C.L.A. Title & Escrow", fileNo: rev.file_no || "", subtitle: [rev.state, rev.tx_type].filter(Boolean).join(" "), reviewedOn: long(rev.completed_at || rev.created_at), printedOn: long(new Date()),
+    overall: OVERALL[s.overall] || "", headline: s.headline || "", facts,
+    signingRule: entity ? (s.signing_rule || "") : "", signers: entity ? (s.signers || []).filter(x => x && x.name) : [],
+    items: findings.map(f => ({ title: f.title || "", ref: f.recording_ref || "", who: f.who || "", payoff: YN[f.payoff] || f.payoff || "-", release: YN[f.release] || f.release || "-", when: WHEN[f.ctc] || f.ctc || f.priority || "",
+      action: f.action || f.issue || "", done: trkOf(f.id).status === "done", followUp: trkLine(f.id),
+      notes: (trk.notes[f.id] || []).filter(n => !n.auto).slice(-4).map(n => `${shortDate(n.created_at)} ${n.by_name || ""}: ${n.note}`) })),
+  };
+}
+async function downloadChecklistPdf(rev, findings) {
+  const b = $("#ckPdf"), was = "Download PDF";
+  b.disabled = true; b.textContent = "Making the PDF…";
+  try {
+    const CP = window.ChecklistPdf; if (!CP) throw new Error("The page didn't load fully. Refresh and try again.");
+    const JsPDF = await loadJsPdf(); CP.buildChecklistPdf(JsPDF, checklistPdfData(rev, findings)).save(CP.checklistFileName(rev.file_no)); b.textContent = "Downloaded";
+  }
+  catch (e) { b.textContent = e.message || "Couldn't make the PDF. Try again."; }
+  setTimeout(() => { b.disabled = false; b.textContent = was; }, 2500);
 }
 
 function findingHtml(f, fbMap) {
@@ -1036,9 +1206,19 @@ async function loadHistory() {
     if (!reviews.length) { body.innerHTML = `<tr><td colspan="10" class="note">No reviews yet. Run the first one from New review.</td></tr>`; return; }
     body.innerHTML = reviews.map(x => `<tr class="hist-row" data-id="${esc(x.id)}" tabindex="0">
       <td>${esc(String(x.created_at).slice(0, 10))}</td><td class="mono">${esc(x.file_no || "-")}</td><td>${esc(x.state)} ${esc(x.tx_type)}</td><td>${esc(x.reviewer_name)}</td>
-      <td>${x.status === "done" ? esc(OVERALL[x.overall] || "") : esc(x.status)}</td><td>${esc(x.findings)}</td><td>${esc(x.missed)}</td><td>${esc(x.feedback)}</td>
+      <td>${x.status === "done" ? esc(OVERALL[x.overall] || "") : esc(x.status)}<small class="histtrk" data-sum="${esc(x.id)}"></small></td><td>${esc(x.findings)}</td><td>${esc(x.missed)}</td><td>${esc(x.feedback)}</td>
       <td>${x.cost != null ? "$" + Number(x.cost).toFixed(2) : ""}</td>
       <td>${x.deed_id ? (x.deed_status === "done" ? `<a class="btn" href="title-review/deed.html?id=${esc(x.deed_id)}">Open deed</a>` : `<a href="title-review/deed.html?id=${esc(x.deed_id)}">${x.deed_status === "error" ? "Deed failed: open to retry" : "Deed in progress"}</a>`) : ""}</td></tr>`).join("");
+    // who is working on each file, and what is still waiting (John, Dec 16 2026)
+    tapi("summary", { ids: reviews.map(x => x.id) }).then(({ reviews: sums }) => (sums || []).forEach(m => {
+      const el = body.querySelector(`[data-sum="${CSS.escape(m.review_id)}"]`); if (!el) return;
+      const bits = [];
+      if ((m.owners || []).length) bits.push(m.owners.join(", "));
+      const counts = [Number(m.working) ? m.working + " in progress" : "", Number(m.waiting) ? m.waiting + " waiting" : "", Number(m.done) ? m.done + " done" : ""].filter(Boolean).join(", ");
+      if (counts) bits.push(counts);
+      if (m.next_follow_up) bits.push((m.next_follow_up < todayIso() ? "follow-up overdue " : "follow up ") + shortDate(m.next_follow_up));
+      el.textContent = bits.join(" · ");
+    })).catch(() => {});
     body.querySelectorAll(".hist-row").forEach(tr => {
       const open = () => openReview(tr.dataset.id);
       tr.addEventListener("click", (e) => { if (e.target.closest("a")) return; open(); });
