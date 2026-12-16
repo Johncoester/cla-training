@@ -238,6 +238,7 @@ ol.qs { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 14px;
         <label><input type="radio" name="need" value="deed"> <span><strong>Title review + deed prep</strong><br><span class="note">Also drafts the deed in CLA's wording and runs the deed checklist.</span></span></label>
         <label><input type="radio" name="need" value="deed_only"> <span><strong>Deed only (no contract)</strong><br><span class="note">No sale: adding or removing someone, a gift, after a divorce, into a trust or LLC.</span></span></label>
         <label><input type="radio" name="need" value="survey"> <span><strong>Survey only</strong><br><span class="note">Reviews a survey or location drawing by itself. No title search needed.</span></span></label>
+        <label><input type="radio" name="need" value="entity"> <span><strong>Entity docs only</strong><br><span class="note">Reads LLC, corporation or trust papers and tells you who needs to sign. No title search needed.</span></span></label>
       </div>
       <div class="needbox" id="needBox"></div>
       <fieldset class="intake hidden" id="intake">
@@ -314,6 +315,12 @@ ol.qs { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 14px;
           <strong>Search package</strong><span class="req">Required</span>
           <span class="opt">Abstract, run sheet, deeds, DOTs, judgments, taxes</span>
           <input type="file" accept="application/pdf" multiple id="f-search">
+          <ul></ul>
+        </div>
+        <div class="drop hidden" data-slot="entity" tabindex="0" role="button" aria-label="Upload entity documents">
+          <strong>Entity documents</strong><span class="req">Required</span>
+          <span class="opt">Operating agreement and amendments, articles, good standing, resolution, trust papers</span>
+          <input type="file" accept="application/pdf" multiple id="f-entity">
           <ul></ul>
         </div>
         <div class="drop hidden" data-slot="survey" tabindex="0" role="button" aria-label="Upload survey">
@@ -418,7 +425,7 @@ const FN = CFG.url + "/functions/v1/title-review";
 const DEED_FN = CFG.url + "/functions/v1/deed-prep";
 const BUCKET = "title-review";
 const sb = window.supabase ? window.supabase.createClient(CFG.url, CFG.key) : null;
-const files = { search: [], commitment: [], contract: [], other: [], survey: [] };
+const files = { search: [], commitment: [], contract: [], other: [], survey: [], entity: [] };
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -459,21 +466,23 @@ function showView(v) {
 const NEED_TEXT = {
   review: '<strong>Upload:</strong> the <strong>search package</strong> (required). Add the <strong>draft commitment</strong> if you have one, so the AI can list what the team missed.',
   survey: '<strong>Upload:</strong> the <strong>survey</strong> or location drawing (required). No title search is needed. To have the legal description and exceptions compared, add the <strong>commitment</strong>, vesting deed or plat under Other documents.',
+  entity: '<strong>Upload:</strong> everything you have for the company or trust (required): operating agreement and all amendments, articles, certificate of good standing, resolution or consent, trust agreement or certification of trust. The AI tells you <strong>who needs to sign</strong> and what is still missing. In Notes, say whether the entity is the seller, buyer or borrower.',
   deed_only: '<strong>Fill in the deed request below</strong>, then upload the <strong>search package</strong> (required: it has the vesting deed and legal description). Add the client\'s email, IDs, divorce decree, trust or LLC papers, or estate papers under Other documents.',
   deed: '<strong>Upload:</strong> the <strong>search package</strong> and the <strong>sales contract</strong> with all addenda (both required). Add the <strong>draft commitment</strong> if you have one. If a seller is an estate, trust or company, or an owner has died, add those papers under Other documents (letters of administration, death certificate, trust certification, LLC resolution).',
 };
 const need = () => (document.querySelector('input[name="need"]:checked') || {}).value || "review";
 function renderNeed() {
-  const deed = need() === "deed", only = need() === "deed_only", survey = need() === "survey";
+  const deed = need() === "deed", only = need() === "deed_only", survey = need() === "survey", entity = need() === "entity";
   $("#needBox").innerHTML = NEED_TEXT[need()];
   $('.drop[data-slot="contract"]').classList.toggle("hidden", !deed);
-  $('.drop[data-slot="commitment"]').classList.toggle("hidden", only || survey);
-  $('.drop[data-slot="search"]').classList.toggle("hidden", survey);
+  $('.drop[data-slot="commitment"]').classList.toggle("hidden", only || survey || entity);
+  $('.drop[data-slot="search"]').classList.toggle("hidden", survey || entity);
   $('.drop[data-slot="survey"]').classList.toggle("hidden", !survey);
+  $('.drop[data-slot="entity"]').classList.toggle("hidden", !entity);
   $("#intake").classList.toggle("hidden", !only);
-  $("#reviewOnly").classList.toggle("hidden", only || survey);
-  $("#otherHint").textContent = survey ? "Optional: commitment, vesting deed or plat to compare against the survey" : only ? "Client's email, IDs, divorce decree, trust or LLC papers, estate papers" : deed ? "Estate, trust or company papers, death certificates, update search, survey" : "Update search, contract, lender instructions, survey, payoffs";
-  $("#run").textContent = survey ? "Review survey" : only ? "Prepare deed" : deed ? "Run review + prepare deed" : "Run review";
+  $("#reviewOnly").classList.toggle("hidden", only || survey || entity);
+  $("#otherHint").textContent = entity ? "Optional: contract, vesting deed, IDs, or papers for a member that is itself a company" : survey ? "Optional: commitment, vesting deed or plat to compare against the survey" : only ? "Client's email, IDs, divorce decree, trust or LLC papers, estate papers" : deed ? "Estate, trust or company papers, death certificates, update search, survey" : "Update search, contract, lender instructions, survey, payoffs";
+  $("#run").textContent = entity ? "Review entity docs" : survey ? "Review survey" : only ? "Prepare deed" : deed ? "Run review + prepare deed" : "Run review";
 }
 /* the deed request form: only the boxes that apply to this kind of deed show */
 function fillIntake() {
@@ -586,20 +595,22 @@ $("#form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const surveyOnly = need() === "survey";
   if (surveyOnly && !files.survey.length) { $("#runNote").textContent = "Add the survey first."; return; }
-  if (!surveyOnly && !files.search.length) { $("#runNote").textContent = "Add the search package first."; return; }
+  const entityOnly = need() === "entity";
+  if (entityOnly && !files.entity.length) { $("#runNote").textContent = "Add the entity documents first."; return; }
+  if (!surveyOnly && !entityOnly && !files.search.length) { $("#runNote").textContent = "Add the search package first."; return; }
   if (!reviewer()) { $("#runNote").textContent = "Type your name at the top first, so feedback is credited to you."; $("#reviewer").focus(); return; }
   if (!sb) { $("#runNote").textContent = "The page didn't load fully. Refresh and try again."; return; }
   if (need() === "deed_only") return runDeedOnly();
   const wantDeed = need() === "deed";
   if (wantDeed && !files.contract.length) { $("#runNote").textContent = "Add the sales contract. The deed needs the sellers, buyers and price from it. Your other files are still here."; return; }
-  let all = surveyOnly ? [...files.survey.map(f => ({ f, kind: "survey" })), ...files.other.map(f => ({ f, kind: "other" }))] : [...files.search.map(f => ({ f, kind: "search" })), ...files.commitment.map(f => ({ f, kind: "commitment" })), ...(wantDeed ? files.contract : []).map(f => ({ f, kind: "contract" })), ...files.other.map(f => ({ f, kind: "other" }))];
+  let all = entityOnly ? [...files.entity.map(f => ({ f, kind: "entity" })), ...files.other.map(f => ({ f, kind: "other" }))] : surveyOnly ? [...files.survey.map(f => ({ f, kind: "survey" })), ...files.other.map(f => ({ f, kind: "other" }))] : [...files.search.map(f => ({ f, kind: "search" })), ...files.commitment.map(f => ({ f, kind: "commitment" })), ...(wantDeed ? files.contract : []).map(f => ({ f, kind: "contract" })), ...files.other.map(f => ({ f, kind: "other" }))];
   all = await fitSize(all); if (!all) return;
-  const meta = { file_no: $("#fileNo").value.trim(), state: $("#state").value, tx_type: surveyOnly ? "Survey review" : $("#txType").value, underwriter: $("#underwriter").value, notes: $("#notes").value.trim(), reviewer_name: reviewer() };
+  const meta = { file_no: $("#fileNo").value.trim(), state: $("#state").value, tx_type: entityOnly ? "Entity review" : surveyOnly ? "Survey review" : $("#txType").value, underwriter: $("#underwriter").value, notes: (entityOnly ? "Deal type: " + $("#txType").value + ". " : "") + $("#notes").value.trim(), reviewer_name: reviewer() };
   const q = { id: null, file_no: meta.file_no, status: "uploading", progress: "Uploading PDFs", startedAt: Date.now() };
   queue.unshift(q);
   // clear the form so the next file can go in now
-  files.search = []; files.commitment = []; files.contract = []; files.other = []; files.survey = [];
-  ["search", "commitment", "contract", "other", "survey"].forEach(renderFileList);
+  files.search = []; files.commitment = []; files.contract = []; files.other = []; files.survey = []; files.entity = [];
+  ["search", "commitment", "contract", "other", "survey", "entity"].forEach(renderFileList);
   $("#fileNo").value = ""; $("#notes").value = "";
   $("#runNote").textContent = "Started. You can add the next file now.";
   renderQueue(); ensurePolling();
@@ -694,7 +705,8 @@ function renderResults(rev, fbMap) {
   const out = $("#results");
   out.classList.remove("hidden");
   // Curative checklist layout (chosen by the title team and John, Dec 2026): one table, details on click.
-  const survey = rev.tx_type === "Survey review";
+  const survey = rev.tx_type === "Survey review", entity = rev.tx_type === "Entity review";
+  const signers = entity ? (s.signers || []).filter(x => x && x.name) : [];
   const YN = { YES: "Yes", NO: "No", VERIFY: "Verify" };
   const yn = (v) => v ? `<span class="yn-${esc(v)}">${esc(YN[v] || v)}</span>` : '<span class="note">–</span>';
   const WHEN = { BLOCKING: "Before closing", CONDITIONAL: "At closing", "NON-BLOCKING": "No block" };
@@ -714,12 +726,21 @@ function renderResults(rev, fbMap) {
       </div>
       <div class="strip">
         <div><b>Property</b>${esc(s.property || "")}</div>
-        ${survey ? `<div><b>Survey</b>${esc([s.survey_type, s.surveyor, s.survey_date].filter(Boolean).join(" · "))}</div>` : `
+        ${entity ? `<div><b>Entity</b>${esc(s.entity_name || "")}<small>${esc([s.entity_type, s.state_formed, s.managed_by].filter(Boolean).join(" · "))}</small></div>
+        <div><b>Good standing</b>${esc(s.good_standing || "–")}${s.good_standing_date ? `<small>${esc(s.good_standing_date)}</small>` : ""}</div>
+        <div><b>Who signs</b>${signers.length ? esc(signers.map(x => x.name).join(", ")) : "Not established yet"}</div>` : survey ? `<div><b>Survey</b>${esc([s.survey_type, s.surveyor, s.survey_date].filter(Boolean).join(" · "))}</div>` : `
         <div><b>Vesting</b>${esc(s.vesting || "")}${s.vesting_deed ? `<small class="mono">${esc(s.vesting_deed)}</small>` : ""}</div>
         <div><b>Open DOTs</b>${esc(s.open_mortgages ?? "–")}${s.udots != null ? " · UDOT " + esc(s.udots) : ""}<small>Judgments / liens: ${esc(s.judgments_liens ?? "–")}</small></div>
         <div><b>Searches pending</b>${pending.length > 3 ? pending.length + " pending" : pending.length ? esc(pending.join(", ")) : "None"}${s.through_date ? `<small>Through ${esc(s.through_date)}</small>` : ""}</div>`}
       </div>
     </div>
+
+    ${entity ? `<div class="card" style="padding:12px 14px">
+      <div class="section-title" style="padding:4px 8px 8px"><h2>Who needs to sign</h2><span class="note">${esc(s.signing_rule || "")}</span></div>
+      ${signers.length ? `<div class="tablewrap"><table class="cklist"><thead><tr><th>Name</th><th>Signs as</th><th>Authority</th><th>Signature block</th><th>Status</th></tr></thead><tbody>
+      ${signers.map(x => `<tr><td><b>${esc(x.name)}</b></td><td>${esc(x.capacity || "")}</td><td>${esc(x.authority || "")}</td><td>${esc(x.signs_as || "")}</td><td>${x.status === "CONFIRMED" ? '<span class="chip ctc-NON-BLOCKING">Confirmed</span>' : '<span class="chip ctc-CONDITIONAL">Verify</span>'}</td></tr>`).join("")}
+      </tbody></table></div>` : '<p class="note" style="padding:0 8px 8px">The documents uploaded do not establish who can sign. See the checklist below for what to collect.</p>'}
+    </div>` : ""}
 
     <div class="card" style="padding:12px 14px">
       <div class="section-title" style="padding:4px 8px 8px"><h2>Curative checklist</h2><span class="note">Click Details to see the reasoning and mark it Correct, Wrong or Not needed.</span></div>
@@ -782,7 +803,7 @@ function renderResults(rev, fbMap) {
     ${(rev.files || []).some(f => f.kind === "contract" || /contract/i.test(f.name)) ? `<div class="card"><h2>Deed</h2><p class="note">This file has a sales contract, so the deed can be drafted from it in CLA's wording.</p><a class="btn" href="title-review/deed.html?review=${esc(rev.id)}">Prepare deed</a></div>` : ""}
     ${(rev.files || []).length ? fold("Uploaded files", `
       <p class="hint">The original PDFs for this review. Links work for one hour; reopen the review for fresh links.</p>
-      <ul class="filelist">${rev.files.map(f => `<li>${f.url ? `<a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.name)}</a>` : esc(f.name)} <span class="note">· ${esc({ survey: "Survey", search: "Search package", commitment: "Draft commitment", contract: "Sales contract", other: "Other document" }[f.kind] || f.kind)}${f.bytes ? " · " + (f.bytes / 1048576).toFixed(1) + " MB" : ""}</span></li>`).join("")}</ul>`, rev.files.length) : ""}
+      <ul class="filelist">${rev.files.map(f => `<li>${f.url ? `<a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.name)}</a>` : esc(f.name)} <span class="note">· ${esc({ entity: "Entity document", survey: "Survey", search: "Search package", commitment: "Draft commitment", contract: "Sales contract", other: "Other document" }[f.kind] || f.kind)}${f.bytes ? " · " + (f.bytes / 1048576).toFixed(1) + " MB" : ""}</span></li>`).join("")}</ul>`, rev.files.length) : ""}
     <p class="note">The AI recommends; a reviewer clears every item and gives CTC.${cost != null ? ` Cost of this review: about $${Number(cost).toFixed(2)}.` : ""}</p>`;
   out.querySelectorAll("[data-more]").forEach(b => b.addEventListener("click", () => {
     const more = b.closest("tr").nextElementSibling, open = more.classList.toggle("hidden") === false;

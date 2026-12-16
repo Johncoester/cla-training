@@ -53,7 +53,7 @@ Deno.serve(async (req) => {
       case "apply": return json(await applyProposal(body));
       case "selftest":
         if (body.token !== SELFTEST_TOKEN) return json({ error: "not found" }, 404);
-        return json(await selfTest());
+        return json(await selfTest(body.kind === "entity"));
       default: return json({ error: "Unknown action" }, 400);
     }
   } catch (e) {
@@ -65,7 +65,7 @@ Deno.serve(async (req) => {
 /* ---------------- actions ---------------- */
 async function createReview(b: any) {
   const files = Array.isArray(b.files) ? b.files.slice(0, 12) : [];
-  if (!files.length) throw new Error("Add at least the search package or a survey.");
+  if (!files.length) throw new Error("Add at least the search package, a survey or the entity documents.");
   const [row] = await sql`
     insert into title_review.reviews (file_no, state, tx_type, underwriter, reviewer_name, notes, status)
     values (${clip(b.file_no, 60)}, ${clip(b.state, 4) || "MD"}, ${clip(b.tx_type, 40)}, ${clip(b.underwriter, 60)},
@@ -80,7 +80,7 @@ async function createReview(b: any) {
     const { data, error } = await sb.storage.from(BUCKET).createSignedUploadUrl(path);
     if (error) throw error;
     uploads.push({ path, token: data.token, signedUrl: data.signedUrl });
-    meta.push({ path, name: clip(f.name, 200), kind: ["search", "commitment", "contract", "other", "survey"].includes(f.kind) ? f.kind : "other", bytes: Number(f.bytes) || 0 });
+    meta.push({ path, name: clip(f.name, 200), kind: ["search", "commitment", "contract", "other", "survey", "entity"].includes(f.kind) ? f.kind : "other", bytes: Number(f.bytes) || 0 });
   }
   await sql`update title_review.reviews set files = ${sql.json(meta)} where id = ${row.id}`;
   return { id: row.id, uploads };
@@ -272,7 +272,7 @@ async function runReview(id: string, forceLow = false) {
 
     const content: any[] = [];
     const files = (r.files || []) as any[];
-    const order = { survey: 0, search: 0, commitment: 1, contract: 2, other: 3 } as Record<string, number>;
+    const order = { survey: 0, entity: 0, search: 0, commitment: 1, contract: 2, other: 3 } as Record<string, number>;
     files.sort((a, b) => (order[a.kind] ?? 3) - (order[b.kind] ?? 3));
     let totalBytes = 0;
     for (const f of files) {
@@ -281,7 +281,7 @@ async function runReview(id: string, forceLow = false) {
       const { data, error } = await sb.storage.from(BUCKET).createSignedUrl(f.path, 3600);
       if (error || !data?.signedUrl) throw new Error(`Couldn't open "${f.name}". Upload it again.`);
       totalBytes += Number(f.bytes) || 0;
-      const label = f.kind === "survey" ? "SURVEY" : f.kind === "search" ? "SEARCH PACKAGE" : f.kind === "commitment" ? "DRAFT COMMITMENT" : f.kind === "contract" ? "SALES CONTRACT" : "OTHER DOCUMENT";
+      const label = f.kind === "entity" ? "ENTITY DOCUMENT" : f.kind === "survey" ? "SURVEY" : f.kind === "search" ? "SEARCH PACKAGE" : f.kind === "commitment" ? "DRAFT COMMITMENT" : f.kind === "contract" ? "SALES CONTRACT" : "OTHER DOCUMENT";
       content.push({ type: "text", text: `The next document is the ${label}. Its exact file name is "${f.name}".` });
       content.push({ type: "document", source: { type: "url", url: data.signedUrl }, title: clip(f.name, 200) });
     }
@@ -290,7 +290,9 @@ async function runReview(id: string, forceLow = false) {
     const hasCommitment = files.some((f) => f.kind === "commitment");
     // Survey only (Victoria, Dec 9 2026): a survey with no search package gets a survey review, not a title review.
     const surveyOnly = files.some((f) => f.kind === "survey") && !files.some((f) => f.kind === "search");
-    content.push({ type: "text", text: surveyOnly ? surveyPrompt(r, files.map((f) => f.name)) : taskPrompt(r, hasCommitment, corrections, files.map((f) => f.name)) });
+    // Entity docs only (John, Dec 16 2026): entity papers with no search package get an entity review, so processors know who signs.
+    const entityOnly = files.some((f) => f.kind === "entity") && !files.some((f) => f.kind === "search");
+    content.push({ type: "text", text: entityOnly ? entityPrompt(r, files.map((f) => f.name)) : surveyOnly ? surveyPrompt(r, files.map((f) => f.name)) : taskPrompt(r, hasCommitment, corrections, files.map((f) => f.name)) });
     await setProgress("Claude is reviewing the file (usually 1-4 minutes)");
 
     const reference = await getReference();
@@ -348,6 +350,32 @@ async function runReview(id: string, forceLow = false) {
     await sql`update title_review.reviews set status = 'error', progress = '', error = ${String((e as Error)?.message ?? e).slice(0, 1000)},
               raw_output = ${rawText ? rawText.slice(0, 200000) : null}, completed_at = now() where id = ${id}`;
   }
+}
+
+function entityPrompt(r: any, fileNames: string[]) {
+  return `TASK: ENTITY DOCUMENT REVIEW ONLY
+Review the entity documents (LLC, corporation, partnership, trust or estate papers) the way a senior CLA title examiner would, so the processor knows exactly WHO MUST SIGN for this entity and what is still missing. No title search was uploaded, so do NOT make findings about searches, judgments, liens, mortgages, taxes, surveys or commitment requirements. File: ${r.file_no || "(none)"}. State: ${r.state}. Underwriter: ${r.underwriter}.
+${r.notes ? "Notes from the team: " + r.notes : ""}
+Check, following section F of the rules (and the trust and estate rules where they apply):
+1. The entity: exact legal name as written in each document (flag ANY variation between documents), type, state where formed, formation date, and whether a certificate of good standing was provided, its date and what it says. A forfeited, dissolved or not-in-good-standing entity is BLOCKING.
+2. Who has authority: member-managed or manager-managed LLC; officers and board for a corporation; general partners for a partnership; current trustee(s) for a trust; personal representative for an estate. Read the operating agreement, bylaws, partnership or trust agreement AND every amendment for the clause on selling, buying or borrowing against real property: who may sign, and whether a vote, consent or a second signature is required.
+3. Who must sign: list each person who must sign for this transaction, in what capacity, and the document and section that gives the authority. If the documents let one of several people sign, say so in "signing_rule". If a member, manager, partner or trustee is itself an entity, that entity's documents are needed too: say which.
+4. What is missing or defective: unsigned or undated documents, missing pages or exhibits, a member roster or schedule that is referred to but not attached, amendments referred to but not provided, no resolution or consent when the agreement requires one, a resolution that does not name this property or this kind of transaction or the signer, members or trustees who changed recently, a deceased or removed member with no succession papers.
+5. An officer, member, manager or trustee cannot sign through a personal power of attorney; a POA must come from the entity.
+Never guess a signer. If the documents do not establish who may sign, leave "signers" empty or mark the person VERIFY in "status", and say exactly which document would settle it. Deal structure is not a problem: an LLC buyer or seller is normal for CLA's investor clients. A complete, consistent set of documents has few or no findings; say so plainly in the headline.
+
+For "pages", give the exact file name (one of: ${fileNames.map((n) => `"${n}"`).join(", ")}) and the PDF page number (1 = first page of that file). One or two short sentences per text field. At most 12 findings; category is "Entity/LLC", "Trust" or "Probate/Estate".
+
+Reply with ONLY one JSON object, no other text, in this shape:
+{"summary":{"property":"","entity_name":"exact legal name","entity_type":"LLC|Corporation|General partnership|Limited partnership|Trust|Estate|Other","state_formed":"","managed_by":"Member-managed|Manager-managed|Board/officers|General partner|Trustee|Personal representative|Not stated","good_standing":"Yes|No|Not provided|Verify","good_standing_date":"","signing_rule":"one plain sentence: who must sign and how many, e.g. Either manager may sign alone","signers":[{"name":"","capacity":"e.g. Managing Member","authority":"document and section that gives the authority","signs_as":"the signature block, e.g. ABC LLC, a Maryland limited liability company, By: Jane Doe, Managing Member","status":"CONFIRMED|VERIFY"}],"overall":"ready|curative_needed|escalate","headline":"one plain sentence: who signs and what is still needed"},
+"findings":[{"id":"F1","priority":"CRITICAL|HIGH|MEDIUM|LOW","category":"Entity/LLC","classification":"OWNERSHIP/CURATIVE|COMMITMENT CORRECTION|UNDERWRITER REVIEW|ADMINISTRATIVE ONLY|NOT NEEDED","who":"Seller|Buyer|Other","ctc":"BLOCKING|CONDITIONAL|NON-BLOCKING","title":"","issue":"","reasoning":"","documents_required":"","action":"","underwriter_review":false,"team_missed":false,"source":"","pages":[{"file":"exact file name","page":1}],"confidence":"high|medium|low"}],
+"commitment_check":[],"search_status":[],
+"outstanding":["each entity item still to resolve before CTC, with BLOCKING or CONDITIONAL"],
+"no_curative":[{"item":"","reason":""}],
+"questions":[""],
+"qualia_note":"Entity review note for Qualia: entity name and type, good standing, who signs and in what capacity, documents still needed",
+"qualia_tasks":[""]}
+Order findings BLOCKING first, then CONDITIONAL, then NON-BLOCKING.`;
 }
 
 function surveyPrompt(r: any, fileNames: string[]) {
@@ -486,10 +514,26 @@ function friendlyApiError(status: number, out: any) {
 }
 
 /* ---------------- self test with a made-up file (no client data) ---------------- */
-async function selfTest() {
+async function selfTest(entity = false) {
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica);
-  const pages = [
+  const entityPages = [
+    ["OPERATING AGREEMENT OF MAPLE RIDGE HOLDINGS, LLC (MADE-UP TEST DOCUMENT)", "A Maryland limited liability company. Effective Date: January 5, 2021.",
+     "Section 2.1 Members: Jane A. Doe (60%) and Robert T. Roe (40%). See Schedule A (Member Roster).",
+     "Section 5.1 Management: The Company is MANAGER-MANAGED. The Managers are Jane A. Doe and Robert T. Roe.",
+     "Section 5.3 Real Property: Any sale, conveyance or encumbrance of real property owned by the Company requires the signatures of BOTH Managers",
+     "and the prior written consent of Members holding a majority of the Percentage Interests.",
+     "Section 9.2 Amendments: This Agreement may be amended only by a writing signed by all Members.",
+     "Signed: Jane A. Doe, Member and Manager.   Robert T. Roe, Member and Manager.   (Schedule A is not attached.)"],
+    ["WRITTEN CONSENT AND RESOLUTION OF MAPLE RIDGE HOLDINGS, LLC (MADE-UP TEST DOCUMENT)", "Dated: November 20, 2026",
+     "RESOLVED, that the Company is authorized to sell the real property known as 123 Sample Street, Rockville, Maryland,",
+     "and that Jane A. Doe, Manager, acting alone, is authorized to sign the deed and all closing documents.",
+     "This consent refers to the First Amendment to the Operating Agreement dated June 1, 2025.", "Signed: Jane A. Doe, Manager.   (No other signature.)"],
+    ["STATE OF MARYLAND  DEPARTMENT OF ASSESSMENTS AND TAXATION  CERTIFICATE OF STATUS (MADE-UP TEST DOCUMENT)", "Date: August 2, 2026",
+     "I certify that MAPLE RIDGE HOLDING, LLC is a limited liability company formed under the laws of Maryland on January 5, 2021",
+     "and is in good standing with this Department as of the date of this certificate."],
+  ];
+  const pages = entity ? entityPages : [
     ["SAMPLE ABSTRACTORS INC.  RECORD TITLE REPORT (NOT AN OPINION OF TITLE)", "Case No: TEST-26-00001   County: Montgomery County, MD   Full Search (60 years)",
      "Property: LOT 7, BLOCK C, SECTION 2, \"MAPLE RIDGE\", PLAT BOOK 210, PLAT 45", "Fee Simple Vested In: JOHN Q. SAMPLE and MARY R. SAMPLE, husband and wife, tenants by the entirety",
      "By Deed Dated: 3/14/2015  Recorded: 3/30/2015  Liber 50123 Folio 211", "Subject To:", "1. DEED OF TRUST to ABC Trustee, securing First Example Bank, $380,000.00, dated 3/14/2015, recorded 3/30/2015, Liber 50123 Folio 230",
@@ -515,11 +559,11 @@ async function selfTest() {
   }
   const bytes = await pdf.save();
   const [row] = await sql`insert into title_review.reviews (file_no, state, tx_type, underwriter, reviewer_name, notes, status)
-                          values ('TEST-26-00001', 'MD', 'Purchase', 'Fidelity National (FNTIC)', 'Self test (Claude)', 'Made-up test file, not a real client.', 'queued') returning id`;
+                          values (${entity ? "TEST-26-00002" : "TEST-26-00001"}, 'MD', ${entity ? "Entity review" : "Purchase"}, 'Fidelity National (FNTIC)', 'Self test (Claude)', ${entity ? "Deal type: Purchase. The LLC is the seller. Made-up test file, not a real client." : "Made-up test file, not a real client."}, 'queued') returning id`;
   const path = `${row.id}/0-selftest.pdf`;
   const { error } = await sb.storage.from(BUCKET).upload(path, bytes, { contentType: "application/pdf" });
   if (error) throw error;
-  await sql`update title_review.reviews set files = ${sql.json([{ path, name: "selftest-search-and-commitment.pdf", kind: "search", bytes: bytes.length }])} where id = ${row.id}`;
+  await sql`update title_review.reviews set files = ${sql.json([{ path, name: entity ? "selftest-entity-documents.pdf" : "selftest-search-and-commitment.pdf", kind: entity ? "entity" : "search", bytes: bytes.length }])} where id = ${row.id}`;
   const t0 = Date.now();
   await runReview(row.id);
   const [done] = await sql`select status, error, usage, result->'summary' as summary, jsonb_array_length(coalesce(result->'findings','[]'::jsonb)) as findings from title_review.reviews where id = ${row.id}`;
