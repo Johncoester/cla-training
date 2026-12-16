@@ -16,7 +16,7 @@ for (const q of [[], queue]) {
   globalThis.window = { supabase: { createClient: () => el() }, addEventListener() {} };   // a real browser window has addEventListener (the deed request form listens for its module)
   globalThis.fetch = async () => ({ ok: true, json: async () => ({ reviews: [], deeds: [] }) });
   globalThis.setInterval = () => 0;
-  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
   const src = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]).pop();
   try { new Function(src)(); console.log(`ok   index.html starts with ${q.length} saved rows`); }
   catch (e) { fail++; console.log(`FAIL index.html with ${q.length} saved rows: ${e.message}`); }

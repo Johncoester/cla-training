@@ -2,231 +2,1061 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<script>if(/[#&?](access_token|code|error_description|token_hash)=/.test(location.hash+location.search))location.replace("training/"+location.search+location.hash);</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CLA Title &amp; Escrow — Team Training</title>
 <meta name="robots" content="noindex, nofollow">
+<title>CLA Title Review</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=20261203c">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Source+Serif+4:opsz,wght@8..60,600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<style>
+.viewer { position: fixed; inset: 0; background: rgba(10, 16, 24, .72); display: none; z-index: 50; padding: 16px; }
+.viewer.open { display: grid; place-items: center; }
+.viewer .box { background: var(--card); border-radius: 10px; width: min(1000px, 100%); max-height: 100%; display: grid; grid-template-rows: auto 1fr; overflow: hidden; }
+.viewer .bar { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.viewer .bar .ttl { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
+.viewer .bar .ctl { display: flex; gap: 6px; align-items: center; }
+.viewer .bar button, .viewer .bar a { font: 500 13px var(--font-body); padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); cursor: pointer; text-decoration: none; }
+.viewer .stage { overflow: auto; background: #6b7682; padding: 12px; text-align: center; }
+.viewer canvas { max-width: 100%; height: auto; background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,.3); }
+.pagebtns { display: flex; gap: 6px; flex-wrap: wrap; }
+.pagebtn { font: 500 12.5px var(--font-body); padding: 4px 10px; border-radius: 99px; border: 1px solid var(--accent); background: var(--accent-soft); color: var(--accent); cursor: pointer; }
+.filelist { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 14px; }
+.filelist a { color: var(--accent); }
+</style>
+<style>
+:root {
+  /* Layout: a left work column (upload, then results) with tabs for History and Rules. */
+  --ink: #1d2733;
+  --muted: #5d6b7a;
+  --paper: #f5f7f9;
+  --card: #ffffff;
+  --line: #d9e0e7;
+  --accent: #1f5a8a;
+  --accent-soft: #e4eef7;
+  --crit: #b3261e; --crit-soft: #fbe9e7;
+  --high: #b25e00; --high-soft: #fdf0e1;
+  --med: #6b6f00; --med-soft: #f4f4dc;
+  --low: #3d6b4a; --low-soft: #e6f2ea;
+  --font-display: "Source Serif 4", Georgia, serif;
+  --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ink: #e3e9ef; --muted: #9aa8b6; --paper: #11161c; --card: #19212a; --line: #2c3743;
+    --accent: #7db4e3; --accent-soft: #1d3247;
+    --crit: #ff8a80; --crit-soft: #3a1c1a; --high: #ffb869; --high-soft: #3a2a14;
+    --med: #d9dc7a; --med-soft: #2f301a; --low: #8fd0a2; --low-soft: #1a3022;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --ink: #e3e9ef; --muted: #9aa8b6; --paper: #11161c; --card: #19212a; --line: #2c3743;
+  --accent: #7db4e3; --accent-soft: #1d3247;
+  --crit: #ff8a80; --crit-soft: #3a1c1a; --high: #ffb869; --high-soft: #3a2a14;
+  --med: #d9dc7a; --med-soft: #2f301a; --low: #8fd0a2; --low-soft: #1a3022;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--paper); color: var(--ink); font: 15px/1.5 var(--font-body); }
+header { background: var(--card); border-bottom: 1px solid var(--line); }
+.wrap { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 0 0; flex-wrap: wrap; }
+h1 { font: 600 24px/1.2 var(--font-display); margin: 0; text-wrap: balance; }
+.sub { color: var(--muted); font-size: 13px; }
+nav { display: flex; gap: 4px; margin-top: 12px; }
+nav button { background: none; border: 0; border-bottom: 3px solid transparent; padding: 10px 14px; font: 500 14px var(--font-body); color: var(--muted); cursor: pointer; }
+nav button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+main { padding: 24px 0 64px; }
+.view { display: none; }
+.view.active { display: grid; gap: 20px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 20px; }
+.card h2 { font: 600 17px/1.3 var(--font-body); margin: 0 0 4px; }
+.card p.hint { color: var(--muted); margin: 0 0 16px; font-size: 13.5px; }
+.grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+label { display: grid; gap: 6px; font-size: 13px; font-weight: 500; }
+input[type=text], select, textarea { font: 14px var(--font-body); color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: 9px 10px; width: 100%; }
+textarea { min-height: 70px; resize: vertical; }
+input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.drops { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); margin-top: 16px; }
+.drop { border: 1.5px dashed var(--line); border-radius: 8px; padding: 14px; background: var(--paper); display: grid; gap: 6px; cursor: pointer; }
+.drop.over { border-color: var(--accent); background: var(--accent-soft); }
+.drop strong { font-size: 14px; }
+.drop .req { color: var(--crit); font-weight: 600; font-size: 12px; }
+.drop .opt { color: var(--muted); font-size: 12px; }
+.drop ul { margin: 4px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--muted); }
+.drop input { display: none; }
+.choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+.choice label { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--line); border-radius: 8px; padding: 12px; cursor: pointer; }
+.choice label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.intake { border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin-top: 14px; }
+.intake legend { font-weight: 600; padding: 0 6px; }
+.intake .span2 { grid-column: 1 / -1; }
+.intake textarea { min-height: 0; }
+#reviewOnly { display: contents; }
+.needbox { margin-top: 10px; padding: 10px 12px; border-left: 3px solid var(--accent); background: var(--paper); font-size: 13.5px; }
+.hidden { display: none !important; }
+.actions { display: flex; gap: 10px; align-items: center; margin-top: 18px; flex-wrap: wrap; }
+.btn { font: 600 14px var(--font-body); border-radius: 6px; padding: 10px 18px; cursor: pointer; border: 1px solid var(--accent); background: var(--accent); color: var(--card); }
+.btn.ghost { background: transparent; color: var(--accent); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+a.btn { display: inline-block; text-decoration: none; white-space: nowrap; }
+td .btn { padding: 6px 12px; font-size: 13px; }
+.talk .log { max-height: 320px; overflow-y: auto; margin: 10px 0; display: flex; flex-direction: column; gap: 8px; }
+.talk .msg { padding: 8px 12px; border-radius: 10px; max-width: 85%; font-size: 14px; line-height: 1.45; }
+.talk .msg.you { align-self: flex-end; background: var(--accent); color: var(--card); }
+.talk .msg.ai { align-self: flex-start; background: var(--bg, #f3f4f6); border: 1px solid var(--line); }
+.talk .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.talk .row input[type=text] { flex: 1; min-width: 200px; }
+.talk .mic[aria-pressed="true"] { background: var(--crit); border-color: var(--crit); }
+.talk .prop { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 6px 0; font-size: 13.5px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.talk .prop b { font-weight: 600; }
+.talk .prop .done { color: var(--low); font-weight: 600; }
+.note { font-size: 13px; color: var(--muted); }
+.warn { background: var(--high-soft); color: var(--ink); border: 1px solid var(--line); border-left: 4px solid var(--high); padding: 10px 14px; border-radius: 6px; font-size: 13.5px; }
+.err { background: var(--crit-soft); border-left: 4px solid var(--crit); padding: 10px 14px; border-radius: 6px; font-size: 13.5px; }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.steps li { display: flex; gap: 10px; align-items: baseline; font-size: 14px; color: var(--muted); }
+.steps li::before { content: ""; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--line); flex: none; transform: translateY(1px); }
+.steps li.doing { color: var(--ink); font-weight: 500; }
+.steps li.doing::before { border-color: var(--accent); background: var(--accent-soft); }
+.steps li.done { color: var(--ink); }
+.steps li.done::before { background: var(--low); border-color: var(--low); }
+.summary { display: grid; gap: 4px; grid-template-columns: 1fr; }
+@media (max-width: 760px) { .summary { grid-template-columns: 1fr; } }
+.verdict { border-radius: 8px; padding: 16px; display: grid; gap: 6px; }
+.verdict.ready { background: var(--low-soft); border-left: 5px solid var(--low); }
+.verdict.curative_needed { background: var(--high-soft); border-left: 5px solid var(--high); }
+.verdict.escalate { background: var(--crit-soft); border-left: 5px solid var(--crit); }
+.verdict .label { font: 700 12px var(--font-body); letter-spacing: .06em; text-transform: uppercase; }
+.verdict .head { font: 600 18px/1.35 var(--font-display); text-wrap: balance; }
+.counts { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 99px; background: var(--paper); border: 1px solid var(--line); white-space: nowrap; }
+.chip.CRITICAL { background: var(--crit-soft); color: var(--crit); border-color: transparent; }
+.chip.HIGH { background: var(--high-soft); color: var(--high); border-color: transparent; }
+.chip.MEDIUM { background: var(--med-soft); color: var(--med); border-color: transparent; }
+.chip.LOW { background: var(--low-soft); color: var(--low); border-color: transparent; }
+.chip.missed { background: var(--accent); color: var(--card); border-color: transparent; }
+.chip.ctc-BLOCKING { background: var(--crit-soft); color: var(--crit); border-color: transparent; }
+.chip.ctc-CONDITIONAL { background: var(--med-soft); color: var(--med); border-color: transparent; }
+.chip.ctc-NON-BLOCKING { background: var(--low-soft); color: var(--low); border-color: transparent; }
+.cura { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }
+.cura div { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font-size: 13px; }
+.cura b { display: block; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.yn-YES { color: var(--crit); font-weight: 700; } .yn-NO { color: var(--low); font-weight: 700; } .yn-VERIFY { color: var(--med); font-weight: 700; }
+@media (max-width: 560px) { .cura { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; font-size: 13.5px; }
+dl.facts dt { color: var(--muted); }
+dl.facts dd { margin: 0; overflow-wrap: anywhere; }
+.mono { font-family: var(--font-mono); font-size: 12.5px; }
+.finding { background: var(--card); border: 1px solid var(--line); border-left: 5px solid var(--line); border-radius: 8px; padding: 16px 18px; display: grid; gap: 10px; }
+.finding.CRITICAL { border-left-color: var(--crit); }
+.finding.HIGH { border-left-color: var(--high); }
+.finding.MEDIUM { border-left-color: var(--med); }
+.finding.LOW { border-left-color: var(--low); }
+.finding h3 { margin: 0; font: 600 15.5px/1.35 var(--font-body); }
+.finding .meta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.finding .rows { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; font-size: 13.5px; }
+.finding .rows div:nth-child(odd) { color: var(--muted); }
+.fb { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; border-top: 1px solid var(--line); padding-top: 10px; }
+.fb button { font: 500 13px var(--font-body); padding: 6px 12px; border-radius: 99px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); cursor: pointer; }
+.fb button[aria-pressed="true"].v-correct { background: var(--low-soft); border-color: var(--low); color: var(--low); }
+.fb button[aria-pressed="true"].v-wrong { background: var(--crit-soft); border-color: var(--crit); color: var(--crit); }
+.fb button[aria-pressed="true"].v-not_needed { background: var(--med-soft); border-color: var(--med); color: var(--med); }
+.fb .fbnote { flex: 1 1 220px; display: flex; gap: 6px; }
+.fb .fbnote input { flex: 1; padding: 6px 9px; font-size: 13px; }
+.fb .saved { font-size: 12px; color: var(--low); }
+.section-title { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.section-title h2 { font: 600 18px var(--font-display); margin: 0; }
+/* curative checklist layout */
+.strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+.strip > div { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; font-size: 14px; }
+.strip b { display: block; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.strip small, .cklist small { display: block; color: var(--muted); font-size: 12.5px; }
+.cklist td { vertical-align: top; }
+.cklist tr.done > td:not(:first-child) { opacity: .45; text-decoration: line-through; }
+.cklist .ckdone { width: 17px; height: 17px; }
+.cklist tr.ckmore > td { background: var(--paper); padding: 10px; }
+.cklist tr.ckmore .finding { margin: 0; }
+.linkbtn { border: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; font-size: 13px; padding: 0 0 0 4px; text-decoration: underline; white-space: nowrap; }
+details.fold { padding: 0; }
+details.fold > summary { cursor: pointer; padding: 13px 18px; font: 600 15px var(--font-display); list-style-position: inside; }
+details.fold[open] > summary { border-bottom: 1px solid var(--line); margin-bottom: 12px; }
+details.fold > :not(summary) { margin-left: 18px; margin-right: 18px; }
+details.fold > :last-child { margin-bottom: 16px; }
+@media (max-width: 760px) { .strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.list { display: grid; gap: 12px; }
+table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 500; font-size: 12.5px; }
+.tablewrap { overflow-x: auto; }
+.st-ok { color: var(--low); font-weight: 600; }
+.st-issue { color: var(--crit); font-weight: 600; }
+.st-missing { color: var(--high); font-weight: 600; }
+pre.qnote { white-space: pre-wrap; font: 13px/1.55 var(--font-mono); background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: 14px; margin: 0; }
+ol.qs { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 14px; }
+.hist-row { cursor: pointer; }
+.hist-row:hover td { background: var(--accent-soft); }
+.rules-text { white-space: pre-wrap; font-size: 13.5px; max-width: 75ch; }
+.hidden { display: none !important; }
+@media (prefers-reduced-motion: no-preference) { .finding { transition: border-color .2s; } }
+</style>
 </head>
 <body>
-<div id="demoBar" class="demo hide">Demo mode: Supabase isn't connected yet, so there are no logins and everything is saved in this browser only.</div>
-<header class="top">
-  <div class="brand"><div class="mark">C</div><div><span id="coName">CLA Title &amp; Escrow</span><small id="siteName">Team Training</small></div></div>
-  <div class="sp"></div>
-  <span class="who" id="who"></span>
-  <button class="navbtn hide" id="navHome">Courses</button>
-  <button class="navbtn hide" id="navLearn">Learn</button>
-  <button class="navbtn hide" id="navAdmin">Admin</button>
-  <button class="navbtn hide" id="navOut">Sign out</button>
+<header>
+  <div class="wrap">
+    <div class="top">
+      <div>
+        <h1>CLA Title Review</h1>
+        <div class="sub">Upload a search package and draft commitment. Claude reviews them against CLA's title rules, and your feedback teaches it.</div>
+      </div>
+      <label for="reviewer" class="sub" style="min-width:200px">Your name
+        <input type="text" id="reviewer" placeholder="e.g. Eve Vertido" autocomplete="name">
+      </label>
+    </div>
+    <nav role="tablist">
+      <button role="tab" aria-selected="true" data-view="review">New review</button>
+      <button role="tab" aria-selected="false" data-view="history">Past reviews</button>
+      <button role="tab" aria-selected="false" data-view="rules">Rules the AI follows</button>
+    </nav>
+  </div>
 </header>
 
 <main class="wrap">
-  <!-- LOADING -->
-  <section id="vLoading"><div class="empty">Loading…</div></section>
-
-  <!-- LOGIN -->
-  <section id="vLogin" class="hide">
-    <div class="card login">
-      <h1>Sign in</h1>
-      <p class="note">Enter your work email. We'll email you a sign-in link. No password needed.</p>
-      <form id="loginForm">
-        <input type="email" id="loginEmail" placeholder="you@clatitle.com" required autocomplete="email">
-        <button class="btn" style="width:100%" id="loginBtn">Email me a sign-in link</button>
-      </form>
-      <div id="loginMsg"></div>
-      <p class="note" style="margin-top:16px">Only invited team members can sign in. If you weren't invited, ask your manager.</p>
-    </div>
-  </section>
-
-  <!-- COURSES -->
-  <section id="vCourses" class="hide">
-    <h1 style="font-size:28px;margin-bottom:6px">Your training</h1>
-    <p class="note" style="margin-bottom:18px">Pick a course to study, practice or take the exam.</p>
-    <div id="courseList" class="grid"></div>
-  </section>
-
-  <!-- COURSE HOME -->
-  <section id="vHome" class="hide">
-    <div class="hero" style="margin-bottom:22px">
-      <span class="pill" id="cSub"></span>
-      <h1 style="margin-top:10px" id="cTitle"></h1>
-      <p id="cDesc"></p>
-    </div>
-    <div class="card learnhero">
-      <div><h3>Start here: study lessons</h3><p>Plain-language lessons covering every topic, each with key numbers, common exam traps and practice questions.</p>
-      <div class="prog"><span id="homeProg" style="width:0%"></span></div><div style="font-size:12px;color:#d6deeb;margin-top:4px" id="homeProgTxt"></div></div>
-      <button class="btn gold" id="goLearn">Open lessons</button>
-    </div>
-    <div id="resumeBanner" class="banner hide">You have an exam in progress. <button class="btn" style="padding:5px 12px;margin-left:8px" id="resumeBtn">Resume</button></div>
-    <div class="grid g3">
-      <div class="card mode">
-        <h3>Certification exam</h3>
-        <p>Timed and scored, with no feedback until you submit. Your results are saved to your record.</p>
-        <ul><li><b id="nExam"></b> questions drawn from all sections</li><li><span id="nMin"></span>-minute time limit</li><li><span id="nPass"></span>% to pass</li></ul>
-        <button class="btn" id="startExam">Start exam</button>
+  <section class="view active" id="view-review">
+    <form class="card" id="form">
+      <h2>1. What do you need?</h2>
+      <div class="choice" role="radiogroup" aria-label="What do you need?">
+        <label><input type="radio" name="need" value="review" checked> <span><strong>Title review</strong><br><span class="note">Checks the search and commitment against CLA's rules.</span></span></label>
+        <label><input type="radio" name="need" value="deed"> <span><strong>Title review + deed prep</strong><br><span class="note">Also drafts the deed in CLA's wording and runs the deed checklist.</span></span></label>
+        <label><input type="radio" name="need" value="deed_only"> <span><strong>Deed only (no contract)</strong><br><span class="note">No sale: adding or removing someone, a gift, after a divorce, into a trust or LLC.</span></span></label>
+        <label><input type="radio" name="need" value="survey"> <span><strong>Survey only</strong><br><span class="note">Reviews a survey or location drawing by itself. No title search needed.</span></span></label>
       </div>
-      <div class="card mode">
-        <h3>Section practice</h3>
-        <p>Untimed. See the answer and explanation right after each question.</p>
-        <select id="secSel"></select>
-        <button class="btn ghost" id="startPractice">Start practice</button>
-      </div>
-      <div class="card mode">
-        <h3>My history</h3>
-        <p>Your past exam attempts and the sections to focus on.</p>
-        <div id="myHist" class="note">Loading…</div>
-      </div>
-    </div>
-    <p class="note" style="margin-top:18px" id="bankInfo"></p>
-  </section>
-
-  <!-- LEARN -->
-  <section id="vLearn" class="hide">
-    <h1 style="font-size:28px">Learn</h1>
-    <p class="note" id="learnSub"></p>
-    <div class="tabs"><button class="tab on" data-t="mods">Lessons</button><button class="tab" data-t="cheat">Key numbers cheat sheet</button></div>
-    <div id="learnMods"></div>
-    <div id="learnCheat" class="hide card cheat"></div>
-  </section>
-
-  <!-- LESSON -->
-  <section id="vLesson" class="hide">
-    <div class="lesson">
-      <button class="btn ghost" id="backLearn" style="padding:6px 12px;font-size:13px">← All lessons</button>
-      <div style="margin-top:14px"><span class="pill" id="lsSec"></span> <span class="note" id="lsMeta"></span></div>
-      <h1 id="lsTitle"></h1>
-      <div class="card"><div class="body" id="lsBody"></div>
-        <div class="keybox"><h4>Key numbers &amp; rules</h4><table id="lsKeys"></table></div>
-        <div class="traps"><h4>Exam traps</h4><ul id="lsTraps"></ul></div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-          <button class="btn" id="lsPractice"></button>
-          <button class="btn ghost" id="lsDone">Mark lesson complete</button>
-          <span class="note" id="lsDoneNote"></span>
+      <div class="needbox" id="needBox"></div>
+      <fieldset class="intake hidden" id="intake">
+        <legend>Deed request</legend>
+        <p class="hint">Fill this in from the client's request. It takes the place of the contract. The current owners come from the vesting deed in the search.</p>
+        <div class="grid">
+          <label for="rqType" class="span2">What is the deed for? *
+            <select id="rqType"><option value="">Choose…</option></select>
+          </label>
+          <label for="rqNew" class="span2">Who will own the property after the deed? * <span class="note">Full legal names, one per line. Include anyone who stays on.</span>
+            <textarea id="rqNew" rows="3" placeholder="Hamid Reza Ali Khani&#10;Elaheh Bidgoli&#10;Hadiseh Alikhani"></textarea>
+          </label>
+          <label for="rqTenancy" id="rqTenancyBox">How will they hold title? *
+            <select id="rqTenancy"><option value="">Choose…</option></select>
+          </label>
+          <label for="rqLeaving" id="rqLeavingBox" class="hidden">Who is coming off the title? *
+            <textarea id="rqLeaving" rows="2" placeholder="One name per line"></textarea>
+          </label>
+          <label for="rqEntity" id="rqEntityBox" class="hidden span2"><span id="rqEntityLabel">Trust name (and date)</span> *
+            <input type="text" id="rqEntity" autocomplete="off">
+          </label>
+          <label for="rqTrustees" id="rqTrusteesBox" class="hidden span2">Trustee or trustees * <span class="note">One per line</span>
+            <textarea id="rqTrustees" rows="2"></textarea>
+          </label>
+          <label for="rqConsideration">Is money changing hands? *
+            <select id="rqConsideration"><option value="none">No money is changing hands (gift)</option><option value="paid">Yes, an amount is being paid</option></select>
+          </label>
+          <label for="rqAmount" id="rqAmountBox" class="hidden">Amount *
+            <input type="text" id="rqAmount" inputmode="decimal" placeholder="$0.00">
+          </label>
+          <label for="rqRelationship" class="span2">How are the people related? <span id="rqRelReq">*</span> <span class="note">The clerk needs this for the tax exemption.</span>
+            <input type="text" id="rqRelationship" placeholder="Parents to their daughter" autocomplete="off">
+          </label>
+          <label for="rqMortgage">Is there a mortgage on the property? *
+            <select id="rqMortgage"><option value="">Choose…</option><option value="yes">Yes</option><option value="no">No</option><option value="unknown">Don't know</option></select>
+          </label>
+          <label for="rqLender" id="rqLenderBox" class="hidden">Lender
+            <input type="text" id="rqLender" placeholder="RoundPoint" autocomplete="off">
+          </label>
+          <label for="rqResidence">Do the owners live there as their main home? *
+            <select id="rqResidence"><option value="">Choose…</option><option value="yes">Yes</option><option value="no">No</option><option value="unknown">Don't know</option></select>
+          </label>
+          <label for="rqBy">Requested by
+            <input type="text" id="rqBy" placeholder="Client name and email" autocomplete="off">
+          </label>
+          <label for="rqNotes" class="span2">Anything else about the request
+            <textarea id="rqNotes" rows="2" placeholder="Paste the client's email here if it helps"></textarea>
+          </label>
         </div>
-        <div class="lnav"><button class="btn ghost" id="lsPrev">← Previous lesson</button><button class="btn ghost" id="lsNext">Next lesson →</button></div>
-      </div>
-    </div>
-  </section>
-
-  <!-- EXAM -->
-  <section id="vExam" class="hide">
-    <div class="examgrid">
-      <div class="card">
-        <div class="qhead">
-          <div><span class="qnum" id="qNum"></span> <span class="pill" id="qSec"></span></div>
-          <button class="flagbtn" id="flagBtn">⚑ Flag for review</button>
-        </div>
-        <details class="ratebox hide" id="rateBox" open>
-          <summary>Reference: Acme Title Insurance Co. hypothetical rate charts (per $1,000, round UP to the next $1,000)</summary>
-          <div class="rt">
-            <div><h4>Owner's — full</h4><table><tr><td>Up to $100,000</td><td>$7</td></tr><tr><td>$100,001–$200,000</td><td>$6</td></tr><tr><td>$200,001–$500,000</td><td>$5</td></tr><tr><td>Over $500,000</td><td>$4</td></tr></table></div>
-            <div><h4>Owner's — reissue</h4><table><tr><td>Up to $100,000</td><td>$5</td></tr><tr><td>$100,001–$200,000</td><td>$4</td></tr><tr><td>$200,001–$500,000</td><td>$3</td></tr><tr><td>Over $500,000</td><td>$2</td></tr></table></div>
-            <div><h4>Loan — full</h4><table><tr><td>Up to $100,000</td><td>$6</td></tr><tr><td>$100,001–$200,000</td><td>$5</td></tr><tr><td>$200,001–$500,000</td><td>$4</td></tr><tr><td>Over $500,000</td><td>$3</td></tr></table></div>
-            <div><h4>Loan — reissue</h4><table><tr><td>Up to $100,000</td><td>$4</td></tr><tr><td>$100,001–$200,000</td><td>$3</td></tr><tr><td>$200,001–$500,000</td><td>$2</td></tr><tr><td>Over $500,000</td><td>$1</td></tr></table><div class="note" style="margin-top:6px">Simultaneous-issue loan fee: $35</div></div>
-          </div>
-        </details>
-        <div class="qtext" id="qText"></div>
-        <div id="qOpts"></div>
-        <div id="qExplain"></div>
-        <div class="qfoot">
-          <button class="btn ghost" id="prevBtn">← Previous</button>
-          <div style="display:flex;gap:8px">
-            <button class="btn ghost hide" id="checkBtn">Check answer</button>
-            <button class="btn" id="nextBtn">Next →</button>
-          </div>
+      </fieldset>
+      <h2 style="margin-top:22px">2. File details</h2>
+      <p class="hint">Use the Qualia file number so feedback lines up with the file.</p>
+      <div class="grid">
+        <label for="fileNo">File number
+          <input type="text" id="fileNo" placeholder="MD-26-31956" autocomplete="off">
+        </label>
+        <label for="state">State
+          <select id="state"><option>MD</option><option>DC</option><option>VA</option><option>FL</option></select>
+        </label>
+        <div id="reviewOnly">
+        <label for="txType">Transaction
+          <select id="txType"><option>Purchase</option><option>Refinance</option><option>Cash purchase</option><option>HELOC / 2nd</option><option>Commercial</option><option>REO / foreclosure purchase</option></select>
+        </label>
+        <label for="underwriter">Underwriter
+          <select id="underwriter"><option>Fidelity National (FNTIC)</option><option>Doma / NATIC</option><option>Other</option></select>
+        </label>
         </div>
       </div>
-      <aside class="card side">
-        <div class="note" id="sideLabel">Time remaining</div>
-        <div class="timer" id="timer">—</div>
-        <div class="note" id="progTxt" style="margin-top:6px"></div>
-        <div class="dots" id="dots"></div>
-        <div class="legend"><span><i style="background:var(--navy)"></i>Answered</span><span><i style="background:#fff;border:1px solid var(--line);box-shadow:inset 0 -3px 0 var(--flag)"></i>Flagged</span></div>
-        <button class="btn gold" style="width:100%;margin-top:16px" id="submitBtn">Submit exam</button>
-        <button class="btn ghost" style="width:100%;margin-top:8px" id="quitBtn">Quit</button>
-      </aside>
+
+      <h2 style="margin-top:22px">3. Upload PDFs</h2>
+      <p class="hint">Drag files onto a box or click it. Scanned pages are fine. Up to about 100 pages. Files over 25 MB in all are made smaller automatically before they are sent.</p>
+      <div class="drops">
+        <div class="drop" data-slot="search" tabindex="0" role="button" aria-label="Upload search package">
+          <strong>Search package</strong><span class="req">Required</span>
+          <span class="opt">Abstract, run sheet, deeds, DOTs, judgments, taxes</span>
+          <input type="file" accept="application/pdf" multiple id="f-search">
+          <ul></ul>
+        </div>
+        <div class="drop hidden" data-slot="survey" tabindex="0" role="button" aria-label="Upload survey">
+          <strong>Survey</strong><span class="req">Required</span>
+          <span class="opt">Survey, location drawing or ALTA/NSPS survey</span>
+          <input type="file" accept="application/pdf" multiple id="f-survey">
+          <ul></ul>
+        </div>
+        <div class="drop" data-slot="commitment" tabindex="0" role="button" aria-label="Upload draft commitment">
+          <strong>Draft commitment</strong><span class="opt">Recommended: lets the AI list what the team missed</span>
+          <input type="file" accept="application/pdf" multiple id="f-commitment">
+          <ul></ul>
+        </div>
+        <div class="drop hidden" data-slot="contract" tabindex="0" role="button" aria-label="Upload sales contract">
+          <strong>Sales contract</strong><span class="req">Required for the deed</span>
+          <span class="opt">The full signed contract with all addenda (sellers, buyers, price, how buyers take title)</span>
+          <input type="file" accept="application/pdf" multiple id="f-contract">
+          <ul></ul>
+        </div>
+        <div class="drop" data-slot="other" tabindex="0" role="button" aria-label="Upload other documents">
+          <strong>Other documents</strong><span class="opt" id="otherHint">Update search, contract, lender instructions, survey, payoffs</span>
+          <input type="file" accept="application/pdf" multiple id="f-other">
+          <ul></ul>
+        </div>
+      </div>
+
+      <label for="notes" style="margin-top:16px">Notes for the reviewer (optional)
+        <textarea id="notes" placeholder="Example: seller is an estate; buyer taking title as an LLC; lender requires ALTA 9"></textarea>
+      </label>
+
+      <div class="actions">
+        <button class="btn" type="submit" id="run">Run review</button>
+        <span class="note" id="runNote"></span>
+      </div>
+    </form>
+
+    <div class="card hidden" id="queueCard">
+      <div class="section-title"><h2>In progress</h2><span class="note">You can start the next file while these run. Each one turns green when it's done.</span></div>
+      <div class="tablewrap" style="margin-top:10px">
+        <table><thead><tr><th>File</th><th>Status</th><th>Time</th><th></th></tr></thead><tbody id="queueBody"></tbody></table>
+      </div>
     </div>
+    <div id="progress" class="hidden"></div>
+
+    <div id="results" class="hidden" style="display:grid;gap:20px"></div>
   </section>
 
-  <!-- RESULTS -->
-  <section id="vResult" class="hide">
-    <div class="card" style="margin-bottom:16px">
-      <div class="score">
-        <div><div class="big" id="rPct"></div><div class="note" id="rRaw"></div></div>
-        <div><h2 id="rVerdict"></h2><div class="note" id="rMeta"></div><div class="note" id="rSaved" style="margin-top:4px"></div></div>
-        <div class="sp" style="flex:1"></div>
-        <button class="btn ghost hide" id="backToLesson">Back to lesson</button>
-        <button class="btn" id="againBtn">Back to course</button>
-      </div>
-      <h3 style="margin:22px 0 6px;font-size:17px">Score by section</h3>
-      <div id="rSecs"></div>
-    </div>
+  <section class="view" id="view-history">
     <div class="card">
-      <h3 style="font-size:17px">Answer review</h3>
-      <div class="filters" id="rFilters">
-        <button class="chip on" data-f="all">All</button>
-        <button class="chip" data-f="wrong">Missed</button>
-        <button class="chip" data-f="flag">Flagged</button>
+      <div class="section-title"><h2>Past reviews</h2><span class="note" id="histNote"></span></div>
+      <div class="tablewrap" style="margin-top:12px">
+        <table>
+          <thead><tr><th>Date</th><th>File</th><th>Type</th><th>By</th><th>Result</th><th>Findings</th><th>Team missed</th><th>Feedback</th><th>Cost</th><th>Deed</th></tr></thead>
+          <tbody id="histBody"><tr><td colspan="10" class="note">Loading…</td></tr></tbody>
+        </table>
       </div>
-      <div id="rList"></div>
+    </div>
+    <div class="card" style="margin-top:20px">
+      <div class="section-title"><h2>Deeds with no contract</h2><span class="note">Deed only requests (adding or removing someone, gifts, trusts, LLCs)</span></div>
+      <div class="tablewrap" style="margin-top:12px">
+        <table>
+          <thead><tr><th>Date</th><th>File</th><th>What it's for</th><th>By</th><th>Status</th><th>Cost</th><th>Deed</th></tr></thead>
+          <tbody id="deedHistBody"><tr><td colspan="7" class="note">Loading…</td></tr></tbody>
+        </table>
+      </div>
     </div>
   </section>
 
-  <!-- ADMIN -->
-  <section id="vAdmin" class="hide">
-    <h1 style="font-size:26px">Admin</h1>
-    <p class="note">Invite team members and track their progress. Only admins can see this page.</p>
-    <div class="twocol" style="margin:16px 0">
-      <div class="card">
-        <h3 style="font-size:17px;margin-bottom:6px">Invite people</h3>
-        <p class="note" style="margin-top:0">One per line: <b>email</b>, or <b>Name, email</b>.</p>
-        <div class="field"><textarea id="invList" rows="5" placeholder="Jane Smith, jane@clatitle.com&#10;mark@clatitle.com"></textarea></div>
-        <div class="field"><label>Role</label><select id="invRole"><option value="learner">Team member</option><option value="admin">Admin (can invite and see results)</option></select></div>
-        <label style="font-size:14px;display:flex;gap:8px;align-items:center;margin-bottom:12px"><input type="checkbox" id="invSend" checked style="width:auto;margin:0"> Email each person a sign-in link now</label>
-        <button class="btn" id="invBtn">Invite</button>
-        <div id="invMsg"></div>
-      </div>
-      <div class="card">
-        <h3 style="font-size:17px;margin-bottom:6px">Course</h3>
-        <select id="admCourse"></select>
-        <div class="kpis" id="mKpis" style="grid-template-columns:repeat(2,1fr)"></div>
-      </div>
-    </div>
-    <div class="card" style="margin-bottom:16px">
-      <h3 style="font-size:17px;margin-bottom:8px">Team members</h3>
-      <div id="mTable" class="tablewrap note">Loading…</div>
-    </div>
-    <div class="twocol">
-      <div class="card"><h3 style="font-size:17px;margin-bottom:8px">Team average by section</h3><div id="mSecs"></div></div>
-      <div class="card"><h3 style="font-size:17px;margin-bottom:8px">Most-missed questions</h3><div id="mMissed"></div></div>
+  <section class="view" id="view-rules">
+    <div class="card">
+      <h2>Rules the AI follows</h2>
+      <p class="hint">Built from Eve's Title &amp; Curative Operations manual, the Trainual title curriculum, the CHECKLIST workbook and the MLTA pre-licensing course. Claude updates them each week from the team's feedback.</p>
+      <p class="note" id="rulesVer"></p>
+      <div class="rules-text" id="rulesText">Loading…</div>
     </div>
   </section>
 </main>
 
-<div class="modal" id="modal"><div class="card">
-  <h3 id="mdT" style="font-size:19px;margin-bottom:8px"></h3>
-  <p id="mdB" class="note" style="font-size:14px"></p>
-  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
-    <button class="btn ghost" id="mdNo">Cancel</button><button class="btn" id="mdYes">Confirm</button>
+<div class="viewer" id="viewer" role="dialog" aria-modal="true" aria-label="Page preview">
+  <div class="box">
+    <div class="bar">
+      <span class="ttl" id="vTitle"></span>
+      <span class="ctl">
+        <button type="button" id="vPrev">‹ Prev</button>
+        <span id="vPage" class="note"></span>
+        <button type="button" id="vNext">Next ›</button>
+        <a id="vOpen" href="#" target="_blank" rel="noopener">Open PDF</a>
+        <button type="button" id="vClose">Close</button>
+      </span>
+    </div>
+    <div class="stage"><p class="note" id="vMsg" style="color:#fff"></p><canvas id="vCanvas"></canvas></div>
   </div>
-</div></div>
+</div>
+<script type="module">
+  import * as R from './title-review/js/data/deed-request.js?v=202611202300';
+  window.DeedRequest = R; window.dispatchEvent(new Event('deedrequest-ready'));
+  import('./title-review/js/data/pdf-shrink.js?v=202611211100').then((m) => { window.PdfShrink = m; }).catch(() => { /* big files then get the plain size message */ });
+</script>
+<script>
+const CFG = { url: "https://upkrpewcsvfltqwmxmjs.supabase.co", key: "sb_publishable_L1f8ADmFXkPqsSGvLMibDA_6uah2q6v" };
+const FN = CFG.url + "/functions/v1/title-review";
+const DEED_FN = CFG.url + "/functions/v1/deed-prep";
+const BUCKET = "title-review";
+const sb = window.supabase ? window.supabase.createClient(CFG.url, CFG.key) : null;
+const files = { search: [], commitment: [], contract: [], other: [], survey: [] };
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+// defined up here: the In-progress list uses them while the page is still loading
+const PRI_ORDER = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 };
+const OVERALL = { ready: "Ready for package", curative_needed: "Curative needed", escalate: "Escalate" };
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
-<script src="js/config.js"></script>
-<script src="courses/intro-to-title/course.js?v=20261203c"></script>
-<script src="courses/md-prelicense/course.js?v=20261203c"></script>
-<script src="courses/cd-alta/course.js?v=20261203c"></script>
-<script src="courses/processing/course.js?v=20261203c"></script>
-<script src="courses/funding/course.js?v=20261203c"></script>
-<script src="courses/playbook/course.js?v=20261203c"></script>
-<script src="courses/title-review/course.js?v=20261203c"></script>
-<script src="courses/payoffs/course.js?v=20261203c"></script>
-<script src="courses/taxes-fees/course.js?v=20261203c"></script>
-<script src="courses/fraud/course.js?v=20261203c"></script>
-<script src="courses/deeds/course.js?v=20261203c"></script>
-<!-- Add new courses here, e.g. <script src="courses/new-course/course.js?v=20261203c"></script> -->
-<script src="js/backend.js?v=20261203c"></script>
-<script src="js/app.js?v=20261203c"></script>
+// the deed service is separate (movable on its own); same call shape
+async function dapi(action, data = {}) {
+  const r = await fetch(DEED_FN, { method: "POST", headers: { "Content-Type": "application/json", apikey: CFG.key }, body: JSON.stringify({ action, ...data }) });
+  let out = {}; try { out = await r.json(); } catch (e) {}
+  if (!r.ok || out.error) throw new Error(out.error || "The deed service didn't answer. Wait a moment and try again.");
+  return out;
+}
+async function api(action, data = {}) {
+  const r = await fetch(FN, { method: "POST", headers: { "Content-Type": "application/json", apikey: CFG.key }, body: JSON.stringify({ action, ...data }) });
+  let out = {};
+  try { out = await r.json(); } catch (e) {}
+  if (!r.ok || out.error) throw new Error(out.error || ("The review service didn't answer (" + r.status + "). Try again in a minute."));
+  return out;
+}
+
+/* reviewer name, remembered in this browser */
+try { $("#reviewer").value = localStorage.getItem("clatr_name") || ""; } catch (e) {}
+$("#reviewer").addEventListener("change", () => { try { localStorage.setItem("clatr_name", $("#reviewer").value.trim()); } catch (e) {} });
+const reviewer = () => $("#reviewer").value.trim();
+
+/* tabs */
+document.querySelectorAll("nav button").forEach(b => b.addEventListener("click", () => showView(b.dataset.view)));
+function showView(v) {
+  document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.view === v)));
+  document.querySelectorAll(".view").forEach(s => s.classList.toggle("active", s.id === "view-" + v));
+  if (v === "history") loadHistory();
+  if (v === "rules") loadRules();
+}
+
+/* what the user needs decides what they must upload (John, Nov 19: "make sure you ask user what they need to upload") */
+const NEED_TEXT = {
+  review: '<strong>Upload:</strong> the <strong>search package</strong> (required). Add the <strong>draft commitment</strong> if you have one, so the AI can list what the team missed.',
+  survey: '<strong>Upload:</strong> the <strong>survey</strong> or location drawing (required). No title search is needed. To have the legal description and exceptions compared, add the <strong>commitment</strong>, vesting deed or plat under Other documents.',
+  deed_only: '<strong>Fill in the deed request below</strong>, then upload the <strong>search package</strong> (required: it has the vesting deed and legal description). Add the client\'s email, IDs, divorce decree, trust or LLC papers, or estate papers under Other documents.',
+  deed: '<strong>Upload:</strong> the <strong>search package</strong> and the <strong>sales contract</strong> with all addenda (both required). Add the <strong>draft commitment</strong> if you have one. If a seller is an estate, trust or company, or an owner has died, add those papers under Other documents (letters of administration, death certificate, trust certification, LLC resolution).',
+};
+const need = () => (document.querySelector('input[name="need"]:checked') || {}).value || "review";
+function renderNeed() {
+  const deed = need() === "deed", only = need() === "deed_only", survey = need() === "survey";
+  $("#needBox").innerHTML = NEED_TEXT[need()];
+  $('.drop[data-slot="contract"]').classList.toggle("hidden", !deed);
+  $('.drop[data-slot="commitment"]').classList.toggle("hidden", only || survey);
+  $('.drop[data-slot="search"]').classList.toggle("hidden", survey);
+  $('.drop[data-slot="survey"]').classList.toggle("hidden", !survey);
+  $("#intake").classList.toggle("hidden", !only);
+  $("#reviewOnly").classList.toggle("hidden", only || survey);
+  $("#otherHint").textContent = survey ? "Optional: commitment, vesting deed or plat to compare against the survey" : only ? "Client's email, IDs, divorce decree, trust or LLC papers, estate papers" : deed ? "Estate, trust or company papers, death certificates, update search, survey" : "Update search, contract, lender instructions, survey, payoffs";
+  $("#run").textContent = survey ? "Review survey" : only ? "Prepare deed" : deed ? "Run review + prepare deed" : "Run review";
+}
+/* the deed request form: only the boxes that apply to this kind of deed show */
+function fillIntake() {
+  const R = window.DeedRequest; if (!R) return;
+  if ($("#rqType").options.length < 2) {
+    $("#rqType").insertAdjacentHTML("beforeend", R.REQUEST_TYPES.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join(""));
+    $("#rqTenancy").insertAdjacentHTML("beforeend", R.REQUEST_TENANCIES.filter(([v]) => v !== "entity").map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join(""));
+  }
+  const t = $("#rqType").value, entity = t === "into_trust" || t === "into_llc";
+  const many = $("#rqNew").value.split(/\n|;/).filter((x) => x.trim()).length > 1;
+  $("#rqTenancyBox").classList.toggle("hidden", entity || !many);
+  $("#rqLeavingBox").classList.toggle("hidden", t !== "remove_owner");
+  $("#rqEntityBox").classList.toggle("hidden", !entity);
+  $("#rqEntityLabel").textContent = t === "into_llc" ? "LLC name" : "Trust name (and date)";
+  $("#rqTrusteesBox").classList.toggle("hidden", t !== "into_trust");
+  $("#rqAmountBox").classList.toggle("hidden", $("#rqConsideration").value !== "paid");
+  $("#rqRelReq").textContent = $("#rqConsideration").value === "paid" ? "" : "*";
+  $("#rqLenderBox").classList.toggle("hidden", $("#rqMortgage").value !== "yes");
+}
+const intakeValues = () => ({ type: $("#rqType").value, newOwners: $("#rqNew").value, tenancy: $("#rqTenancy").value, leaving: $("#rqLeaving").value,
+  entityName: $("#rqEntity").value, trustees: $("#rqTrustees").value, consideration: $("#rqConsideration").value, amount: $("#rqAmount").value,
+  relationship: $("#rqRelationship").value, mortgage: $("#rqMortgage").value, lender: $("#rqLender").value, residence: $("#rqResidence").value,
+  requestedBy: $("#rqBy").value, notes: $("#rqNotes").value });
+["rqType", "rqNew", "rqConsideration", "rqMortgage"].forEach((id) => { $("#" + id).addEventListener("input", fillIntake); $("#" + id).addEventListener("change", fillIntake); });
+window.addEventListener("deedrequest-ready", fillIntake);
+document.querySelectorAll('input[name="need"]').forEach(r => r.addEventListener("change", renderNeed));
+renderNeed();
+
+/* uploads */
+document.querySelectorAll(".drop").forEach(d => {
+  const slot = d.dataset.slot, input = $("input", d);
+  d.addEventListener("click", (e) => { if (e.target.tagName !== "BUTTON") input.click(); });
+  d.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); } });
+  input.addEventListener("change", () => { addFiles(slot, input.files); input.value = ""; });
+  d.addEventListener("dragover", (e) => { e.preventDefault(); d.classList.add("over"); });
+  d.addEventListener("dragleave", () => d.classList.remove("over"));
+  d.addEventListener("drop", (e) => { e.preventDefault(); d.classList.remove("over"); addFiles(slot, e.dataTransfer.files); });
+});
+function addFiles(slot, list) {
+  for (const f of list) if (f.type === "application/pdf" || /\.pdf$/i.test(f.name)) files[slot].push(f);
+  renderFileList(slot);
+}
+function renderFileList(slot) {
+  const ul = $(`.drop[data-slot="${slot}"] ul`);
+  ul.innerHTML = files[slot].map((f, i) => `<li>${esc(f.name)} (${(f.size / 1048576).toFixed(1)} MB) <button type="button" data-rm="${i}" style="border:0;background:none;color:var(--crit);cursor:pointer;font-size:12px">remove</button></li>`).join("");
+  ul.querySelectorAll("button[data-rm]").forEach(b => b.addEventListener("click", (e) => {
+    e.stopPropagation(); files[slot].splice(Number(b.dataset.rm), 1); renderFileList(slot);
+  }));
+}
+
+/* in-progress queue (kept in this browser so a refresh doesn't lose it) */
+let queue = [];
+try { queue = JSON.parse(localStorage.getItem("clatr_queue") || "[]"); } catch (e) { queue = []; }
+const saveQueue = () => { try { localStorage.setItem("clatr_queue", JSON.stringify(queue.map(q => ({ ...q, local: undefined })))); } catch (e) {} };
+let pollTimer = null;
+function renderQueue() {
+  $("#queueCard").classList.toggle("hidden", !queue.length);
+  $("#queueBody").innerHTML = queue.map((q, i) => {
+    const secs = q.startedAt ? Math.max(0, Math.round(((q.doneAt || Date.now()) - q.startedAt) / 1000)) : 0;
+    const time = q.startedAt ? `${Math.floor(secs / 60)}m ${secs % 60}s` : "";
+    let status, action = "";
+    if (q.status === "done") { status = `<span class="st-ok">Done${q.type === "deed" ? " · deed drafted" : q.overall ? " · " + esc(OVERALL[q.overall] || "") : ""}</span>${q.cost != null ? ` <span class="note">($${Number(q.cost).toFixed(2)})</span>` : ""}`; action = q.type === "deed" ? `<a class="btn" href="title-review/deed.html?id=${esc(q.id)}">Open deed</a>` : `<button class="btn" type="button" data-open="${i}">Open</button>`; }
+    else if (q.status === "error") { status = `<span class="st-issue">Problem:</span> ${esc(q.error || "The review failed.")}`; action = q.id ? `<button class="btn ghost" type="button" data-retry="${i}">Retry</button>` : ""; }
+    else { status = esc(q.progress || "Working…"); }
+    return `<tr><td class="mono">${esc(q.file_no || "(no file number)")}${q.type === "deed" ? ' <span class="note">· Deed</span>' : ""}</td><td>${status}</td><td>${time}</td>
+      <td style="white-space:nowrap">${action} <button type="button" data-rm="${i}" aria-label="Remove from list" style="border:0;background:none;color:var(--muted);cursor:pointer">✕</button></td></tr>`;
+  }).join("");
+  $("#queueBody").querySelectorAll("[data-open]").forEach(b => b.addEventListener("click", () => openReview(queue[Number(b.dataset.open)].id)));
+  $("#queueBody").querySelectorAll("[data-retry]").forEach(b => b.addEventListener("click", () => retry(Number(b.dataset.retry))));
+  $("#queueBody").querySelectorAll("[data-rm]").forEach(b => b.addEventListener("click", () => { queue.splice(Number(b.dataset.rm), 1); saveQueue(); renderQueue(); }));
+}
+async function retry(i) {
+  const q = queue[i];
+  q.status = "running"; q.progress = "Starting again"; q.error = ""; q.startedAt = Date.now(); q.doneAt = null; renderQueue();
+  try { await (q.type === "deed" ? dapi : api)("start", { id: q.id }); } catch (e) { q.status = "error"; q.error = e.message; await refreshOne(q); }
+  saveQueue(); renderQueue(); ensurePolling();
+}
+// Ask the server what really happened to a review (it may already be done or running).
+async function refreshOne(q) {
+  try {
+    const out = q.type === "deed" ? await dapi("status", { ids: [q.id] }) : await api("status", { ids: [q.id] });
+    const r = (out.reviews || out.deeds || [])[0];
+    if (!r) return;
+    q.status = r.status === "uploading" ? "error" : r.status; q.progress = r.progress; q.error = r.error; q.cost = r.cost; q.overall = r.overall;
+    if (r.status === "done") q.doneAt = q.doneAt || Date.now();
+  } catch (e) { /* keep what we have */ }
+}
+function ensurePolling() {
+  if (pollTimer) return;
+  pollTimer = setInterval(async () => {
+    const live = queue.filter(q => q.id && (q.status === "running" || q.status === "queued"));
+    const ids = live.filter(q => q.type !== "deed").map(q => q.id), dids = live.filter(q => q.type === "deed").map(q => q.id);
+    renderQueue();
+    if (!live.length) { if (!queue.some(q => q.status === "uploading")) { clearInterval(pollTimer); pollTimer = null; } return; }
+    try {
+      const reviews = [...(ids.length ? (await api("status", { ids })).reviews : []), ...(dids.length ? (await dapi("status", { ids: dids })).deeds : [])];
+      for (const r of reviews) {
+        const q = queue.find(x => x.id === r.id);
+        if (!q) continue;
+        q.progress = r.progress; q.error = r.error; q.cost = r.cost; q.overall = r.overall;
+        if (r.status === "done" || r.status === "error") { q.status = r.status; q.doneAt = q.doneAt || Date.now(); }
+      }
+      saveQueue(); renderQueue();
+    } catch (e) { /* the service was briefly busy; try again on the next tick */ }
+  }, 5000);
+}
+
+/* run: upload, start, then free the form for the next file right away */
+$("#form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const surveyOnly = need() === "survey";
+  if (surveyOnly && !files.survey.length) { $("#runNote").textContent = "Add the survey first."; return; }
+  if (!surveyOnly && !files.search.length) { $("#runNote").textContent = "Add the search package first."; return; }
+  if (!reviewer()) { $("#runNote").textContent = "Type your name at the top first, so feedback is credited to you."; $("#reviewer").focus(); return; }
+  if (!sb) { $("#runNote").textContent = "The page didn't load fully. Refresh and try again."; return; }
+  if (need() === "deed_only") return runDeedOnly();
+  const wantDeed = need() === "deed";
+  if (wantDeed && !files.contract.length) { $("#runNote").textContent = "Add the sales contract. The deed needs the sellers, buyers and price from it. Your other files are still here."; return; }
+  let all = surveyOnly ? [...files.survey.map(f => ({ f, kind: "survey" })), ...files.other.map(f => ({ f, kind: "other" }))] : [...files.search.map(f => ({ f, kind: "search" })), ...files.commitment.map(f => ({ f, kind: "commitment" })), ...(wantDeed ? files.contract : []).map(f => ({ f, kind: "contract" })), ...files.other.map(f => ({ f, kind: "other" }))];
+  all = await fitSize(all); if (!all) return;
+  const meta = { file_no: $("#fileNo").value.trim(), state: $("#state").value, tx_type: surveyOnly ? "Survey review" : $("#txType").value, underwriter: $("#underwriter").value, notes: $("#notes").value.trim(), reviewer_name: reviewer() };
+  const q = { id: null, file_no: meta.file_no, status: "uploading", progress: "Uploading PDFs", startedAt: Date.now() };
+  queue.unshift(q);
+  // clear the form so the next file can go in now
+  files.search = []; files.commitment = []; files.contract = []; files.other = []; files.survey = [];
+  ["search", "commitment", "contract", "other", "survey"].forEach(renderFileList);
+  $("#fileNo").value = ""; $("#notes").value = "";
+  $("#runNote").textContent = "Started. You can add the next file now.";
+  renderQueue(); ensurePolling();
+  try {
+    const created = await api("create", { ...meta, files: all.map(x => ({ name: x.f.name, kind: x.kind, bytes: x.f.size })) });
+    q.id = created.id;
+    for (let i = 0; i < all.length; i++) {
+      q.progress = `Uploading ${i + 1} of ${all.length}`; renderQueue();
+      const u = created.uploads[i];
+      const { error } = await sb.storage.from(BUCKET).uploadToSignedUrl(u.path, u.token, all[i].f, { contentType: "application/pdf" });
+      if (error) throw new Error("Upload failed for " + all[i].f.name + ". Check your connection, then add the file again.");
+    }
+    await api("start", { id: created.id });
+    q.status = "running"; q.progress = "Starting"; q.startedAt = Date.now();
+    if (wantDeed) {   // the deed reads the same uploaded files; it runs alongside the review
+      const dq = { id: null, type: "deed", file_no: meta.file_no, status: "running", progress: "Starting the deed", startedAt: Date.now() };
+      queue.splice(queue.indexOf(q), 0, dq); renderQueue();
+      try { dq.id = (await dapi("from_review", { review_id: created.id, reviewer_name: reviewer() })).id; }
+      catch (err) { dq.status = "error"; dq.error = err.message; }
+    }
+  } catch (err) {
+    q.status = "error"; q.error = err.message || String(err);
+    if (/Upload failed/.test(q.error)) q.id = null; // nothing to retry without the file
+  }
+  saveQueue(); renderQueue(); ensurePolling();
+});
+/* Big packages (Caroline, Nov 20): over 25 MB, the biggest PDFs are redrawn smaller in the browser before they are sent.
+ * Returns the list to send, or null (with a message) if it still doesn't fit. The files picked stay on the form either way. */
+const SIZE_LIMIT = 25 * 1048576;
+async function fitSize(all) {
+  if (all.reduce((a, x) => a + x.f.size, 0) <= SIZE_LIMIT) return all;
+  if (!window.PdfShrink) { $("#runNote").textContent = "These files add up to more than 25 MB. Leave out extras, or split the search package."; return null; }
+  const btn = $("#run"); btn.disabled = true;
+  try { return await window.PdfShrink.fitFiles(all, SIZE_LIMIT, (m) => { $("#runNote").textContent = m + " (big files take a minute; keep this page open)"; }); }
+  catch (err) { $("#runNote").textContent = err.message + " Your files are still here."; return null; }
+  finally { btn.disabled = false; }
+}
+/* Deed only (no contract): the deed request form takes the contract's place (John, Nov 20). No title review runs. */
+async function runDeedOnly() {
+  if (!window.DeedRequest) { $("#runNote").textContent = "The page didn't load fully. Refresh and try again."; return; }
+  let request;
+  try { request = window.DeedRequest.cleanDeedRequest(intakeValues()); }
+  catch (err) { $("#runNote").textContent = err.message + " Your files and answers are still here."; return; }
+  let all = [...files.search.map(f => ({ f, kind: "search" })), ...files.other.map(f => ({ f, kind: "other" }))];
+  all = await fitSize(all); if (!all) return;
+  const fileNo = $("#fileNo").value.trim();
+  const dq = { id: null, type: "deed", file_no: fileNo, status: "uploading", progress: "Uploading PDFs", startedAt: Date.now() };
+  queue.unshift(dq);
+  files.search = []; files.commitment = []; files.contract = []; files.other = [];
+  ["search", "commitment", "contract", "other"].forEach(renderFileList);
+  $("#fileNo").value = ""; $("#notes").value = "";
+  ["rqType", "rqNew", "rqTenancy", "rqLeaving", "rqEntity", "rqTrustees", "rqAmount", "rqRelationship", "rqMortgage", "rqLender", "rqResidence", "rqBy", "rqNotes"].forEach((id) => { $("#" + id).value = ""; });
+  $("#rqConsideration").value = "none"; fillIntake();
+  $("#runNote").textContent = "Started. You can add the next file now.";
+  renderQueue(); ensurePolling();
+  try {
+    const created = await dapi("create", { deed_only: true, request, file_no: fileNo, reviewer_name: reviewer(), files: all.map(x => ({ name: x.f.name, kind: x.kind, bytes: x.f.size })) });
+    dq.id = created.id;
+    for (let i = 0; i < all.length; i++) {
+      dq.progress = `Uploading ${i + 1} of ${all.length}`; renderQueue();
+      const u = created.uploads[i];
+      const { error } = await sb.storage.from(BUCKET).uploadToSignedUrl(u.path, u.token, all[i].f, { contentType: "application/pdf" });
+      if (error) throw new Error("Upload failed for " + all[i].f.name + ". Check your connection, then add the file again.");
+    }
+    await dapi("start", { id: created.id });
+    dq.status = "running"; dq.progress = "Starting the deed"; dq.startedAt = Date.now();
+  } catch (err) {
+    dq.status = "error"; dq.error = err.message || String(err);
+    if (/Upload failed/.test(dq.error)) dq.id = null;
+  }
+  saveQueue(); renderQueue(); ensurePolling();
+}
+queue.forEach(q => { if (q.status === "uploading") { q.status = "error"; q.error = "The upload was interrupted when the page closed. Add the file again."; q.id = null; } });
+renderQueue();
+// Rows that show a problem may have been fixed or finished since; check them once on load.
+Promise.all(queue.filter(q => q.id && q.status === "error").map(refreshOne)).then(() => { saveQueue(); renderQueue(); });
+if (queue.some(q => q.status === "running" || q.status === "queued")) ensurePolling();
+
+/* results */
+const CATS = ["Ownership/Vesting","Mortgage/DOT","Judgment","Federal Tax Lien","State Tax Lien","Mechanics' Lien","Probate/Estate","Bankruptcy","Entity/LLC","Trust","HOA/Condo","Municipal/Utility","Easement/Restriction","Survey/Boundary","Foreclosure/Tax Sale","Recording Defect","Legal Description","Search Quality","Commitment Error","Other"];
+let currentFiles = [], currentFileCount = 0;
+const shortName = (n) => String(n).replace(/\.pdf$/i, "").slice(0, 28);
+function renderResults(rev, fbMap) {
+  currentFiles = rev.files || []; currentFileCount = currentFiles.length;
+  const r = rev.result || {}, s = r.summary || {};
+  const CTC_ORDER = { BLOCKING: 0, CONDITIONAL: 1, "NON-BLOCKING": 2 };
+  const findings = [...(r.findings || [])].sort((a, b) => ((CTC_ORDER[a.ctc] ?? 1) - (CTC_ORDER[b.ctc] ?? 1)) || ((PRI_ORDER[a.priority] ?? 9) - (PRI_ORDER[b.priority] ?? 9)));
+  const ctcCount = (c) => findings.filter(f => f.ctc === c).length;
+  const missed = findings.filter(f => f.team_missed);
+  const count = (p) => findings.filter(f => f.priority === p).length;
+  const cost = rev.usage?.est_cost_usd;
+  const out = $("#results");
+  out.classList.remove("hidden");
+  // Curative checklist layout (chosen by the title team and John, Dec 2026): one table, details on click.
+  const survey = rev.tx_type === "Survey review";
+  const YN = { YES: "Yes", NO: "No", VERIFY: "Verify" };
+  const yn = (v) => v ? `<span class="yn-${esc(v)}">${esc(YN[v] || v)}</span>` : '<span class="note">–</span>';
+  const WHEN = { BLOCKING: "Before closing", CONDITIONAL: "At closing", "NON-BLOCKING": "No block" };
+  const pending = (r.search_status || []).filter(x => /PENDING|NOT ORDERED/i.test(x.status || "")).map(x => x.search);
+  let done = [];
+  try { done = JSON.parse(localStorage.getItem("clatr_done_" + rev.id) || "[]"); } catch (e) { done = []; }
+  const fold = (title, body, n) => `<details class="card fold"><summary>${title}${n != null ? ` <span class="note">(${n})</span>` : ""}</summary>${body}</details>`;
+  out.innerHTML = `
+    <div class="card summary">
+      <div class="verdict ${esc(s.overall || "curative_needed")}">
+        <span class="label">${esc(OVERALL[s.overall] || "Review")} · ${esc(rev.file_no || "(no file number)")} · ${esc(rev.state)} ${esc(rev.tx_type)}</span>
+        <span class="head">${esc(s.headline || "")}</span>
+        <div class="counts">
+          ${missed.length ? `<span class="chip missed">Team missed: ${missed.length}</span>` : ""}
+          ${["BLOCKING", "CONDITIONAL", "NON-BLOCKING"].map(c => ctcCount(c) ? `<span class="chip ctc-${c}">${ctcCount(c)} ${esc(WHEN[c].toLowerCase())}</span>` : "").join("")}
+        </div>
+      </div>
+      <div class="strip">
+        <div><b>Property</b>${esc(s.property || "")}</div>
+        ${survey ? `<div><b>Survey</b>${esc([s.survey_type, s.surveyor, s.survey_date].filter(Boolean).join(" · "))}</div>` : `
+        <div><b>Vesting</b>${esc(s.vesting || "")}${s.vesting_deed ? `<small class="mono">${esc(s.vesting_deed)}</small>` : ""}</div>
+        <div><b>Open DOTs</b>${esc(s.open_mortgages ?? "–")}${s.udots != null ? " · UDOT " + esc(s.udots) : ""}<small>Judgments / liens: ${esc(s.judgments_liens ?? "–")}</small></div>
+        <div><b>Searches pending</b>${pending.length > 3 ? pending.length + " pending" : pending.length ? esc(pending.join(", ")) : "None"}${s.through_date ? `<small>Through ${esc(s.through_date)}</small>` : ""}</div>`}
+      </div>
+    </div>
+
+    <div class="card" style="padding:12px 14px">
+      <div class="section-title" style="padding:4px 8px 8px"><h2>Curative checklist</h2><span class="note">Click Details to see the reasoning and mark it Correct, Wrong or Not needed.</span></div>
+      ${findings.length ? `<div class="tablewrap"><table class="cklist"><thead><tr><th>Done</th><th>Item</th><th>Who</th><th>Payoff</th><th>Release</th><th>When</th><th>What to do</th></tr></thead><tbody>
+      ${findings.map(f => `<tr class="ck${done.includes(f.id) ? " done" : ""}" data-id="${esc(f.id)}">
+        <td><input type="checkbox" class="ckdone" aria-label="Cleared: ${esc(f.title)}" ${done.includes(f.id) ? "checked" : ""}></td>
+        <td><b>${esc(f.title)}</b>${f.recording_ref ? `<small class="mono">${esc(f.recording_ref)}</small>` : ""}${f.team_missed ? ' <span class="chip missed">Team missed</span>' : ""}${fbMap[f.id]?.verdict ? ` <span class="note">· marked ${esc(String(fbMap[f.id].verdict).replace("_", " "))}</span>` : ""}</td>
+        <td>${esc(f.who || "")}</td><td>${yn(f.payoff)}</td><td>${yn(f.release)}</td>
+        <td>${f.ctc ? `<span class="chip ctc-${esc(f.ctc)}">${esc(WHEN[f.ctc] || f.ctc)}</span>` : `<span class="chip ${esc(f.priority)}">${esc(f.priority || "")}</span>`}</td>
+        <td>${esc(f.action || f.issue || "")} <button type="button" class="linkbtn" data-more aria-expanded="false">Details</button></td>
+      </tr>
+      <tr class="ckmore hidden"><td colspan="7">${findingHtml(f, fbMap)}</td></tr>`).join("")}
+      </tbody></table></div>` : '<p class="note" style="padding:0 8px 8px">Nothing to clear. No findings on this file.</p>'}
+    </div>
+
+    <div class="card talk" id="talk">
+      <h2>Talk to the AI about this review</h2>
+      <p class="hint">Tap the microphone and just say what's wrong, too long, or missing, or ask why it flagged something. It answers and suggests the changes; nothing is saved until you click Approve.</p>
+      <div class="log" id="talkLog" aria-live="polite"></div>
+      <div id="talkProps"></div>
+      <div class="row">
+        <button type="button" class="btn mic" id="talkMic" aria-pressed="false">🎤 Talk</button>
+        <input type="text" id="talkText" aria-label="Type instead" placeholder="…or type here, e.g. finding 9 is overkill">
+        <button type="button" class="btn ghost" id="talkSend">Send</button>
+        <label class="note" style="display:flex;gap:4px;align-items:center"><input type="checkbox" id="talkSpeak" checked> Read replies aloud</label>
+      </div>
+      <p class="note" id="talkNote"></p>
+    </div>
+
+    ${fold("Qualia title review note", `
+      ${(r.qualia_tasks || []).filter(Boolean).length ? `<p class="note">Tasks to open: ${r.qualia_tasks.filter(Boolean).map(esc).join(", ")}</p>` : ""}
+      <pre class="qnote" id="qnote">${esc(r.qualia_note || "")}</pre>
+      <button class="btn ghost" type="button" id="copyNote">Copy note</button>`)}
+
+    ${(r.no_curative || []).length ? fold("Nothing needed", `<div class="tablewrap"><table><thead><tr><th>Item</th><th>Why</th></tr></thead><tbody>
+      ${r.no_curative.map(x => `<tr><td>${esc(x.item)}</td><td>${esc(x.reason)}</td></tr>`).join("")}
+      </tbody></table></div>`, r.no_curative.length) : ""}
+
+    ${(r.search_status || []).length ? fold("Search status", `<div class="tablewrap"><table><thead><tr><th>Search</th><th>Status</th><th>Note</th></tr></thead><tbody>
+      ${r.search_status.map(x => `<tr><td>${esc(x.search)}</td><td><b>${esc(x.status)}</b></td><td>${esc(x.note)}</td></tr>`).join("")}
+      </tbody></table></div>`, pending.length ? pending.length + " pending" : null) : ""}
+
+    ${(r.commitment_check || []).length ? fold("Commitment check", `<div class="tablewrap"><table><thead><tr><th>Item</th><th>Status</th><th>Note</th></tr></thead><tbody>
+      ${r.commitment_check.map(c => `<tr><td>${esc(c.item)}</td><td class="st-${esc(c.status)}">${esc(c.status)}</td><td>${esc(c.note)}</td></tr>`).join("")}
+      </tbody></table></div>`) : ""}
+
+    ${(r.questions || []).filter(Boolean).length ? fold("Questions before sending the title package", `<ol class="qs">${r.questions.filter(Boolean).map(q => `<li>${esc(q)}</li>`).join("")}</ol>`, r.questions.filter(Boolean).length) : ""}
+
+    ${fold("The AI missed something?", `
+      <p class="hint">Tell it what a reviewer caught that isn't in the checklist. This is the most useful feedback you can give.</p>
+      <div class="grid">
+        <label for="mCat">Category<select id="mCat">${CATS.map(c => `<option>${c}</option>`).join("")}</select></label>
+        <label for="mPri">Priority<select id="mPri"><option>HIGH</option><option>CRITICAL</option><option>MEDIUM</option><option>LOW</option></select></label>
+      </div>
+      <label for="mText" style="margin-top:12px">What was missed, and where (recording reference or page)
+        <textarea id="mText" placeholder="Example: Open DOT to Wells Fargo, Liber 4521/112, page 14 of the search, not on the commitment"></textarea>
+      </label>
+      <div class="actions"><button class="btn" type="button" id="mSave">Save missed item</button><span class="note" id="mNote"></span></div>`)}
+
+    ${(rev.files || []).some(f => f.kind === "contract" || /contract/i.test(f.name)) ? `<div class="card"><h2>Deed</h2><p class="note">This file has a sales contract, so the deed can be drafted from it in CLA's wording.</p><a class="btn" href="title-review/deed.html?review=${esc(rev.id)}">Prepare deed</a></div>` : ""}
+    ${(rev.files || []).length ? fold("Uploaded files", `
+      <p class="hint">The original PDFs for this review. Links work for one hour; reopen the review for fresh links.</p>
+      <ul class="filelist">${rev.files.map(f => `<li>${f.url ? `<a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.name)}</a>` : esc(f.name)} <span class="note">· ${esc({ survey: "Survey", search: "Search package", commitment: "Draft commitment", contract: "Sales contract", other: "Other document" }[f.kind] || f.kind)}${f.bytes ? " · " + (f.bytes / 1048576).toFixed(1) + " MB" : ""}</span></li>`).join("")}</ul>`, rev.files.length) : ""}
+    <p class="note">The AI recommends; a reviewer clears every item and gives CTC.${cost != null ? ` Cost of this review: about $${Number(cost).toFixed(2)}.` : ""}</p>`;
+  out.querySelectorAll("[data-more]").forEach(b => b.addEventListener("click", () => {
+    const more = b.closest("tr").nextElementSibling, open = more.classList.toggle("hidden") === false;
+    b.setAttribute("aria-expanded", String(open)); b.textContent = open ? "Hide" : "Details";
+  }));
+  // "Done" ticks are remembered in this browser only.
+  out.querySelectorAll(".ckdone").forEach(c => c.addEventListener("change", () => {
+    const tr = c.closest("tr"); tr.classList.toggle("done", c.checked);
+    const ids = [...out.querySelectorAll(".ckdone:checked")].map(x => x.closest("tr").dataset.id);
+    try { localStorage.setItem("clatr_done_" + rev.id, JSON.stringify(ids)); } catch (e) {}
+  }));
+  currentFiles = rev.files || [];
+
+  out.querySelectorAll(".finding").forEach(el => wireFinding(el, rev));
+  wireTalk(rev);
+  out.querySelectorAll(".pagebtn").forEach(b => b.addEventListener("click", () => showPage(b.dataset.file, Number(b.dataset.page))));
+  $("#copyNote").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText($("#qnote").textContent); $("#copyNote").textContent = "Copied"; }
+    catch (e) { $("#copyNote").textContent = "Select the text to copy"; }
+  });
+  $("#mSave").addEventListener("click", async () => {
+    const note = $("#mText").value.trim();
+    if (!note) { $("#mNote").textContent = "Describe what was missed first."; return; }
+    $("#mSave").disabled = true;
+    try {
+      await api("feedback", { review_id: rev.id, verdict: "missed", category: $("#mCat").value, priority: $("#mPri").value, note, reviewer_name: reviewer() });
+      $("#mText").value = ""; $("#mNote").textContent = "Saved. Add another if needed.";
+    } catch (e) { $("#mNote").textContent = e.message; }
+    $("#mSave").disabled = false;
+  });
+  out.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+}
+
+/* Pick the most natural-sounding English voice the browser has (Edge "Natural" voices, then Google, then others). */
+function bestVoice() {
+  if (!("speechSynthesis" in window)) return null;
+  const vs = speechSynthesis.getVoices().filter(v => /^en(-|_|$)/i.test(v.lang));
+  if (!vs.length) return null;
+  const rank = (v) => {
+    const n = v.name;
+    if (/Natural/i.test(n) && /(Aria|Jenny|Guy|Ava|Andrew|Emma|Brian)/i.test(n)) return 0;
+    if (/Natural/i.test(n)) return 1;
+    if (/Google US English/i.test(n)) return 2;
+    if (/(Samantha|Ava|Allison|Susan|Zoe)/i.test(n)) return 3;
+    if (/Google/i.test(n)) return 4;
+    if (/en-US/i.test(v.lang)) return 5;
+    return 6;
+  };
+  return vs.sort((a, b) => rank(a) - rank(b))[0];
+}
+try { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices(); } catch (e) {}
+
+/* Talk to the AI (Dec 4 2026): speak or type feedback; the AI proposes changes; the person approves each one. */
+function wireTalk(rev) {
+  const log = $("#talkLog"), props = $("#talkProps"), note = $("#talkNote"), input = $("#talkText"), mic = $("#talkMic");
+  const history = [];
+  const INTRO = "Hi, I'm here to help you give better feedback for me. Tell me what you liked, didn't like, and what I missed, and I can learn from that and we can talk about it.";
+  let greeted = false;
+  const add = (who, text) => { const d = document.createElement("div"); d.className = "msg " + who; d.textContent = text; log.appendChild(d); log.scrollTop = log.scrollHeight; };
+  const speak = (text) => {
+    if (!$("#talkSpeak").checked || !("speechSynthesis" in window)) return;
+    try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); const v = bestVoice(); if (v) u.voice = v; u.rate = 1.0; u.pitch = 1.0; speechSynthesis.speak(u); } catch (e) {}
+  };
+  const LABEL = { correct: "Correct", wrong: "Wrong", not_needed: "Not needed" };
+  const showProps = (list) => {
+    props.innerHTML = "";
+    list.forEach(p => {
+      const d = document.createElement("div"); d.className = "prop";
+      const what = p.type === "finding" ? `<b>Mark ${esc(p.finding_id)} "${esc(p.title || "")}" as ${esc(LABEL[p.verdict] || p.verdict)}</b>${p.note ? " · " + esc(p.note) : ""}`
+        : p.type === "missed" ? `<b>Add missed item (${esc(p.priority || "")}, ${esc(p.category || "")})</b> · ${esc(p.note)}`
+        : p.type === "rule" ? `<b>New rule for all reviews:</b> ${esc(p.text)}`
+        : `<b>Layout request for John:</b> ${esc(p.text)}`;
+      d.innerHTML = `<span style="flex:1">${what}</span><button type="button" class="btn" data-a="1">${p.type === "layout" ? "Send to John" : "Approve"}</button><button type="button" class="btn ghost" data-s="1">Skip</button>`;
+      $("[data-s]", d).addEventListener("click", () => d.remove());
+      $("[data-a]", d).addEventListener("click", async (ev) => {
+        if (!reviewer()) { note.textContent = "Type your name at the top first."; $("#reviewer").focus(); return; }
+        ev.target.disabled = true;
+        try {
+          await api("apply", { review_id: rev.id, reviewer_name: reviewer(), proposal: p });
+          d.querySelectorAll("button").forEach(b => b.remove());
+          d.insertAdjacentHTML("beforeend", `<span class="done">${p.type === "layout" ? "Sent to John" : "Saved"}</span>`);
+        } catch (e) { note.textContent = e.message; ev.target.disabled = false; }
+      });
+      props.appendChild(d);
+    });
+  };
+  const send = async (text) => {
+    text = (text || "").trim(); if (!text) return;
+    if (!reviewer()) { note.textContent = "Type your name at the top first, so changes are credited to you."; $("#reviewer").focus(); return; }
+    add("you", text); history.push({ role: "user", content: text }); input.value = ""; note.textContent = "Thinking…";
+    $("#talkSend").disabled = true;
+    try {
+      const out = await api("talk", { review_id: rev.id, reviewer_name: reviewer(), messages: history });
+      history.push({ role: "assistant", content: out.reply });
+      add("ai", out.reply); speak(out.reply); showProps(out.proposals || []); note.textContent = "";
+    } catch (e) { note.textContent = e.message; history.pop(); }
+    $("#talkSend").disabled = false;
+  };
+  add("ai", INTRO);
+  const greet = () => { if (!greeted) { greeted = true; speak(INTRO); } };
+  $("#talkSend").addEventListener("click", () => send(input.value));
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") send(input.value); });
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { mic.disabled = true; mic.title = "Voice needs Chrome or Edge. You can type instead."; return; }
+  let rec = null, heard = "";
+  mic.addEventListener("click", () => {
+    if (rec) { rec.stop(); return; }
+    if (!greeted && $("#talkSpeak").checked && "speechSynthesis" in window) {
+      // First tap: say the intro, then start listening when it finishes.
+      greeted = true;
+      try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(INTRO); const v = bestVoice(); if (v) u.voice = v; u.onend = () => mic.click(); speechSynthesis.speak(u); note.textContent = ""; return; } catch (e) {}
+    }
+    try { speechSynthesis.cancel(); } catch (e) {}
+    rec = new SR(); rec.lang = "en-US"; rec.interimResults = true; rec.continuous = false; heard = "";
+    rec.onresult = (e) => { heard = [...e.results].map(r => r[0].transcript).join(" "); input.value = heard; };
+    rec.onerror = (e) => { note.textContent = e.error === "not-allowed" ? "Allow the microphone in your browser (the icon in the address bar), or type instead." : "Didn't catch that. Try again or type."; };
+    rec.onend = () => { mic.setAttribute("aria-pressed", "false"); mic.textContent = "🎤 Talk"; rec = null; if (heard.trim()) send(heard); };
+    mic.setAttribute("aria-pressed", "true"); mic.textContent = "■ Stop"; note.textContent = "Listening…";
+    rec.start();
+  });
+}
+
+function findingHtml(f, fbMap) {
+  const fb = fbMap[f.id] || {};
+  const row = (k, v) => v ? `<div>${k}</div><div>${esc(v)}</div>` : "";
+  return `<article class="finding ${esc(f.priority)}" data-id="${esc(f.id)}" data-title="${esc(f.title)}" data-cat="${esc(f.category)}" data-pri="${esc(f.priority)}">
+    <div class="meta">
+      <span class="chip ${esc(f.priority)}">${esc(f.priority)}</span>
+      ${f.ctc ? `<span class="chip ctc-${esc(f.ctc)}">${esc(f.ctc)}</span>` : ""}
+      ${f.classification ? `<span class="chip">${esc(f.classification)}</span>` : ""}
+      <span class="chip">${esc(f.category)}</span>
+      ${f.team_missed ? '<span class="chip missed">Team missed</span>' : ""}
+      ${f.underwriter_review ? '<span class="chip">Underwriter review</span>' : ""}
+      ${f.confidence && f.confidence !== "high" ? `<span class="chip">${esc(f.confidence)} confidence</span>` : ""}
+    </div>
+    <h3>${esc(f.title)}</h3>
+    ${f.lien || f.payoff || f.release || f.who ? `<div class="cura">
+      <div><b>Who</b>${esc(f.who || "")}</div>
+      <div><b>Lien</b><span class="yn-${esc(f.lien || "")}">${esc(f.lien || "")}</span></div>
+      <div><b>Payoff</b><span class="yn-${esc(f.payoff || "")}">${esc(f.payoff || "")}</span></div>
+      <div><b>Release</b><span class="yn-${esc(f.release || "")}">${esc(f.release || "")}</span></div>
+    </div>` : ""}
+    <div class="rows">
+      ${row("Recording ref", f.recording_ref)}${row("Parties", f.parties)}${row("Issue", f.issue)}${row("Reasoning", f.reasoning)}${row("Why it matters", f.concern)}
+      ${row("Documents needed", f.documents_required)}${row("Action", f.action)}${row("Source", f.source)}
+    </div>
+    ${(f.pages || []).filter(p => p && p.page).length ? `<div class="pagebtns">${f.pages.filter(p => p && p.page).slice(0, 6).map(p => `<button type="button" class="pagebtn" data-file="${esc(p.file || "")}" data-page="${esc(p.page)}">Show page ${esc(p.page)}${(currentFileCount > 1 && p.file) ? " · " + esc(shortName(p.file)) : ""}</button>`).join("")}</div>` : ""}
+    <div class="fb">
+      <button type="button" class="v-correct" data-v="correct" aria-pressed="${fb.verdict === "correct"}">Correct</button>
+      <button type="button" class="v-wrong" data-v="wrong" aria-pressed="${fb.verdict === "wrong"}">Wrong</button>
+      <button type="button" class="v-not_needed" data-v="not_needed" aria-pressed="${fb.verdict === "not_needed"}">Not needed</button>
+      <span class="fbnote"><input type="text" id="note-${esc(f.id)}" aria-label="Note on this finding" placeholder="Why? (optional)" value="${esc(fb.note || "")}"><button type="button" data-save="1">Save note</button></span>
+      <span class="saved">${fb.reviewer_name ? "Marked by " + esc(fb.reviewer_name) : ""}</span>
+    </div>
+  </article>`;
+}
+function wireFinding(el, rev) {
+  const id = el.dataset.id, saved = $(".saved", el);
+  let verdict = [...el.querySelectorAll("[data-v]")].find(b => b.getAttribute("aria-pressed") === "true")?.dataset.v || null;
+  const save = async () => {
+    saved.textContent = "Saving…";
+    try {
+      await api("feedback", { review_id: rev.id, finding_id: id, finding_title: el.dataset.title, category: el.dataset.cat, priority: el.dataset.pri, verdict: verdict || "note", note: $("input", el).value.trim(), reviewer_name: reviewer() });
+      saved.textContent = "Saved";
+    } catch (e) { saved.textContent = "Couldn't save. Try again."; }
+  };
+  el.querySelectorAll("[data-v]").forEach(b => b.addEventListener("click", () => {
+    verdict = b.dataset.v;
+    el.querySelectorAll("[data-v]").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+    save();
+  }));
+  $("[data-save]", el).addEventListener("click", save);
+  $("input", el).addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); save(); } });
+}
+
+/* page viewer: draws the exact PDF page the finding points to */
+const pdfCache = {};
+let vDoc = null, vPageNo = 1, vFile = null;
+function findFile(name) {
+  const n = String(name || "").toLowerCase().trim();
+  return currentFiles.find(f => f.name.toLowerCase() === n) ||
+         currentFiles.find(f => n && (f.name.toLowerCase().includes(n) || n.includes(f.name.toLowerCase().replace(/\.pdf$/, "")))) ||
+         currentFiles.find(f => f.kind === "search") || currentFiles[0];
+}
+async function showPage(fileName, page) {
+  const f = findFile(fileName);
+  const v = $("#viewer");
+  v.classList.add("open");
+  $("#vMsg").textContent = "Loading page…"; $("#vCanvas").style.display = "none";
+  if (!f || !f.url) { $("#vMsg").textContent = "This file's link has expired. Reopen the review from Past reviews and try again."; return; }
+  if (!window.pdfjsLib) { $("#vMsg").textContent = "The page viewer didn't load. Refresh the page."; return; }
+  try {
+    vFile = f;
+    $("#vTitle").textContent = f.name;
+    $("#vOpen").href = f.url;
+    if (!pdfCache[f.url]) pdfCache[f.url] = pdfjsLib.getDocument({ url: f.url }).promise;
+    vDoc = await pdfCache[f.url];
+    vPageNo = Math.min(Math.max(1, page || 1), vDoc.numPages);
+    await drawPage();
+  } catch (e) { $("#vMsg").textContent = "Couldn't open this PDF here. Use Open PDF instead."; }
+}
+async function drawPage() {
+  const p = await vDoc.getPage(vPageNo);
+  const vp1 = p.getViewport({ scale: 1 });
+  const scale = Math.min(2, 1400 / vp1.width);
+  const vp = p.getViewport({ scale });
+  const c = $("#vCanvas");
+  c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+  await p.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
+  c.style.display = ""; $("#vMsg").textContent = "";
+  $("#vPage").textContent = `Page ${vPageNo} of ${vDoc.numPages}`;
+  $("#vPrev").disabled = vPageNo <= 1; $("#vNext").disabled = vPageNo >= vDoc.numPages;
+}
+$("#vPrev").addEventListener("click", () => { if (vDoc && vPageNo > 1) { vPageNo--; drawPage(); } });
+$("#vNext").addEventListener("click", () => { if (vDoc && vPageNo < vDoc.numPages) { vPageNo++; drawPage(); } });
+$("#vClose").addEventListener("click", () => $("#viewer").classList.remove("open"));
+$("#viewer").addEventListener("click", (e) => { if (e.target.id === "viewer") $("#viewer").classList.remove("open"); });
+document.addEventListener("keydown", (e) => {
+  if (!$("#viewer").classList.contains("open")) return;
+  if (e.key === "Escape") $("#viewer").classList.remove("open");
+  if (e.key === "ArrowLeft") $("#vPrev").click();
+  if (e.key === "ArrowRight") $("#vNext").click();
+});
+
+/* history */
+async function loadHistory() {
+  const body = $("#histBody");
+  try {
+    const { reviews } = await api("list");
+    if (!reviews.length) { body.innerHTML = `<tr><td colspan="10" class="note">No reviews yet. Run the first one from New review.</td></tr>`; return; }
+    body.innerHTML = reviews.map(x => `<tr class="hist-row" data-id="${esc(x.id)}" tabindex="0">
+      <td>${esc(String(x.created_at).slice(0, 10))}</td><td class="mono">${esc(x.file_no || "-")}</td><td>${esc(x.state)} ${esc(x.tx_type)}</td><td>${esc(x.reviewer_name)}</td>
+      <td>${x.status === "done" ? esc(OVERALL[x.overall] || "") : esc(x.status)}</td><td>${esc(x.findings)}</td><td>${esc(x.missed)}</td><td>${esc(x.feedback)}</td>
+      <td>${x.cost != null ? "$" + Number(x.cost).toFixed(2) : ""}</td>
+      <td>${x.deed_id ? (x.deed_status === "done" ? `<a class="btn" href="title-review/deed.html?id=${esc(x.deed_id)}">Open deed</a>` : `<a href="title-review/deed.html?id=${esc(x.deed_id)}">${x.deed_status === "error" ? "Deed failed: open to retry" : "Deed in progress"}</a>`) : ""}</td></tr>`).join("");
+    body.querySelectorAll(".hist-row").forEach(tr => {
+      const open = () => openReview(tr.dataset.id);
+      tr.addEventListener("click", (e) => { if (e.target.closest("a")) return; open(); });
+      tr.addEventListener("keydown", (e) => { if (e.key === "Enter") open(); });
+    });
+  } catch (e) { body.innerHTML = `<tr><td colspan="10" class="note">${esc(e.message)}</td></tr>`; }
+  loadDeedHistory();
+}
+async function loadDeedHistory() {
+  const body = $("#deedHistBody");
+  try {
+    const { deeds } = await dapi("list");
+    const label = (t) => ((window.DeedRequest && window.DeedRequest.requestTypeOf(t)) || [t, t || ""])[1];
+    body.innerHTML = deeds.length ? deeds.map(x => `<tr><td>${esc(String(x.created_at).slice(0, 10))}</td><td class="mono">${esc(x.file_no || "-")}</td><td>${esc(label(x.request_type))}</td>
+      <td>${esc(x.reviewer_name || "")}</td><td>${esc(x.status === "done" ? "Done" : x.status === "error" ? "Failed" : "In progress")}</td><td>${x.cost != null ? "$" + Number(x.cost).toFixed(2) : ""}</td>
+      <td><a class="${x.status === "done" ? "btn" : ""}" href="title-review/deed.html?id=${esc(x.id)}">${x.status === "error" ? "Open to retry" : "Open deed"}</a></td></tr>`).join("")
+      : `<tr><td colspan="7" class="note">None yet. Choose "Deed only (no contract)" on New review.</td></tr>`;
+  } catch (e) { body.innerHTML = `<tr><td colspan="7" class="note">${esc(e.message)}</td></tr>`; }
+}
+async function openReview(id) {
+  try {
+    const { review, feedback } = await api("get", { id });
+    if (review.status !== "done") { $("#histNote").textContent = review.status === "error" ? "That review failed: " + (review.error || "") : "That review is still running."; return; }
+    const fbMap = {};
+    feedback.forEach(f => { fbMap[f.finding_id] = f; });
+    showView("review");
+    $("#progress").classList.add("hidden");
+    renderResults(review, fbMap);
+  } catch (e) { $("#histNote").textContent = e.message; }
+}
+
+/* rules */
+async function loadRules() {
+  try {
+    const r = await api("rules");
+    $("#rulesVer").textContent = "Version " + r.version + (r.created_at ? " · updated " + String(r.created_at).slice(0, 10) : "");
+    $("#rulesText").textContent = r.text;
+  } catch (e) { $("#rulesText").textContent = e.message; }
+}
+</script>
 </body>
 </html>
