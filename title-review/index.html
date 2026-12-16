@@ -127,7 +127,7 @@ td .btn { padding: 6px 12px; font-size: 13px; }
 .steps li.doing::before { border-color: var(--accent); background: var(--accent-soft); }
 .steps li.done { color: var(--ink); }
 .steps li.done::before { background: var(--low); border-color: var(--low); }
-.summary { display: grid; gap: 16px; grid-template-columns: 1.4fr 1fr; }
+.summary { display: grid; gap: 4px; grid-template-columns: 1fr; }
 @media (max-width: 760px) { .summary { grid-template-columns: 1fr; } }
 .verdict { border-radius: 8px; padding: 16px; display: grid; gap: 6px; }
 .verdict.ready { background: var(--low-soft); border-left: 5px solid var(--low); }
@@ -173,6 +173,24 @@ dl.facts dd { margin: 0; overflow-wrap: anywhere; }
 .fb .saved { font-size: 12px; color: var(--low); }
 .section-title { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .section-title h2 { font: 600 18px var(--font-display); margin: 0; }
+/* curative checklist layout */
+.strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+.strip > div { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; font-size: 14px; }
+.strip b { display: block; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.strip small, .cklist small { display: block; color: var(--muted); font-size: 12.5px; }
+.cklist td { vertical-align: top; }
+.cklist tr.done > td:not(:first-child) { opacity: .45; text-decoration: line-through; }
+.cklist .ckdone { width: 17px; height: 17px; }
+.cklist tr.ckmore > td { background: var(--paper); padding: 10px; }
+.cklist tr.ckmore .finding { margin: 0; }
+.linkbtn { border: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; font-size: 13px; padding: 0 0 0 4px; text-decoration: underline; white-space: nowrap; }
+details.fold { padding: 0; }
+details.fold > summary { cursor: pointer; padding: 13px 18px; font: 600 15px var(--font-display); list-style-position: inside; }
+details.fold[open] > summary { border-bottom: 1px solid var(--line); margin-bottom: 12px; }
+details.fold > :not(summary) { margin-left: 18px; margin-right: 18px; }
+details.fold > :last-child { margin-bottom: 16px; }
+@media (max-width: 760px) { .strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
 .list { display: grid; gap: 12px; }
 table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
@@ -674,6 +692,15 @@ function renderResults(rev, fbMap) {
   const cost = rev.usage?.est_cost_usd;
   const out = $("#results");
   out.classList.remove("hidden");
+  // Curative checklist layout (chosen by the title team and John, Dec 2026): one table, details on click.
+  const survey = rev.tx_type === "Survey review";
+  const YN = { YES: "Yes", NO: "No", VERIFY: "Verify" };
+  const yn = (v) => v ? `<span class="yn-${esc(v)}">${esc(YN[v] || v)}</span>` : '<span class="note">–</span>';
+  const WHEN = { BLOCKING: "Before closing", CONDITIONAL: "At closing", "NON-BLOCKING": "No block" };
+  const pending = (r.search_status || []).filter(x => /PENDING|NOT ORDERED/i.test(x.status || "")).map(x => x.search);
+  let done = [];
+  try { done = JSON.parse(localStorage.getItem("clatr_done_" + rev.id) || "[]"); } catch (e) { done = []; }
+  const fold = (title, body, n) => `<details class="card fold"><summary>${title}${n != null ? ` <span class="note">(${n})</span>` : ""}</summary>${body}</details>`;
   out.innerHTML = `
     <div class="card summary">
       <div class="verdict ${esc(s.overall || "curative_needed")}">
@@ -681,23 +708,30 @@ function renderResults(rev, fbMap) {
         <span class="head">${esc(s.headline || "")}</span>
         <div class="counts">
           ${missed.length ? `<span class="chip missed">Team missed: ${missed.length}</span>` : ""}
-          ${["BLOCKING", "CONDITIONAL", "NON-BLOCKING"].map(c => ctcCount(c) ? `<span class="chip ctc-${c}">${ctcCount(c)} ${c.toLowerCase()}</span>` : "").join("")}
-          ${["CRITICAL", "HIGH", "MEDIUM", "LOW"].map(p => count(p) ? `<span class="chip ${p}">${count(p)} ${p.toLowerCase()}</span>` : "").join("")}
+          ${["BLOCKING", "CONDITIONAL", "NON-BLOCKING"].map(c => ctcCount(c) ? `<span class="chip ctc-${c}">${ctcCount(c)} ${esc(WHEN[c].toLowerCase())}</span>` : "").join("")}
         </div>
       </div>
-      ${rev.tx_type === "Survey review" ? `<dl class="facts">
-        <dt>Property</dt><dd>${esc(s.property)}</dd>
-        <dt>Survey</dt><dd>${esc([s.survey_type, s.surveyor, s.survey_date].filter(Boolean).join(" · "))}</dd>
-        ${s.vesting ? `<dt>Vesting</dt><dd>${esc(s.vesting)}</dd>` : ""}
-      </dl>` : `<dl class="facts">
-        <dt>Property</dt><dd>${esc(s.property)}</dd>
-        <dt>Vesting</dt><dd>${esc(s.vesting)}</dd>
-        <dt>Vesting deed</dt><dd class="mono">${esc(s.vesting_deed)}</dd>
-        <dt>Seller / Buyer</dt><dd>${esc(s.seller)} → ${esc(s.buyer)}</dd>
-        <dt>Lender</dt><dd>${esc(s.lender)}</dd>
-        <dt>Through date</dt><dd>${esc(s.through_date)}${s.commitment_date ? " · Commitment " + esc(s.commitment_date) : ""}</dd>
-        <dt>Counts</dt><dd>${esc(s.open_mortgages)} open mortgage(s)/DOT(s)${s.udots != null ? ", " + esc(s.udots) + " UDOT(s)" : ""}, ${esc(s.judgments_liens)} judgment(s)/lien(s)</dd>
-      </dl>`}
+      <div class="strip">
+        <div><b>Property</b>${esc(s.property || "")}</div>
+        ${survey ? `<div><b>Survey</b>${esc([s.survey_type, s.surveyor, s.survey_date].filter(Boolean).join(" · "))}</div>` : `
+        <div><b>Vesting</b>${esc(s.vesting || "")}${s.vesting_deed ? `<small class="mono">${esc(s.vesting_deed)}</small>` : ""}</div>
+        <div><b>Open DOTs</b>${esc(s.open_mortgages ?? "–")}${s.udots != null ? " · UDOT " + esc(s.udots) : ""}<small>Judgments / liens: ${esc(s.judgments_liens ?? "–")}</small></div>
+        <div><b>Searches pending</b>${pending.length ? esc(pending.join(", ")) : "None"}${s.through_date ? `<small>Through ${esc(s.through_date)}</small>` : ""}</div>`}
+      </div>
+    </div>
+
+    <div class="card" style="padding:12px 14px">
+      <div class="section-title" style="padding:4px 8px 8px"><h2>Curative checklist</h2><span class="note">Click Details to see the reasoning and mark it Correct, Wrong or Not needed.</span></div>
+      ${findings.length ? `<div class="tablewrap"><table class="cklist"><thead><tr><th>Done</th><th>Item</th><th>Who</th><th>Payoff</th><th>Release</th><th>When</th><th>What to do</th></tr></thead><tbody>
+      ${findings.map(f => `<tr class="ck${done.includes(f.id) ? " done" : ""}" data-id="${esc(f.id)}">
+        <td><input type="checkbox" class="ckdone" aria-label="Cleared: ${esc(f.title)}" ${done.includes(f.id) ? "checked" : ""}></td>
+        <td><b>${esc(f.title)}</b>${f.recording_ref ? `<small class="mono">${esc(f.recording_ref)}</small>` : ""}${f.team_missed ? ' <span class="chip missed">Team missed</span>' : ""}${fbMap[f.id]?.verdict ? ` <span class="note">· marked ${esc(String(fbMap[f.id].verdict).replace("_", " "))}</span>` : ""}</td>
+        <td>${esc(f.who || "")}</td><td>${yn(f.payoff)}</td><td>${yn(f.release)}</td>
+        <td>${f.ctc ? `<span class="chip ctc-${esc(f.ctc)}">${esc(WHEN[f.ctc] || f.ctc)}</span>` : `<span class="chip ${esc(f.priority)}">${esc(f.priority || "")}</span>`}</td>
+        <td>${esc(f.action || f.issue || "")} <button type="button" class="linkbtn" data-more aria-expanded="false">Details</button></td>
+      </tr>
+      <tr class="ckmore hidden"><td colspan="7">${findingHtml(f, fbMap)}</td></tr>`).join("")}
+      </tbody></table></div>` : '<p class="note" style="padding:0 8px 8px">Nothing to clear. No findings on this file.</p>'}
     </div>
 
     <div class="card talk" id="talk">
@@ -714,27 +748,27 @@ function renderResults(rev, fbMap) {
       <p class="note" id="talkNote"></p>
     </div>
 
-    ${missed.length ? `<div class="section-title"><h2>What the team missed</h2><span class="note">Items the draft commitment gets wrong or leaves out</span></div>
-    <div class="list">${missed.map(f => findingHtml(f, fbMap)).join("")}</div>` : ""}
+    ${fold("Qualia title review note", `
+      ${(r.qualia_tasks || []).filter(Boolean).length ? `<p class="note">Tasks to open: ${r.qualia_tasks.filter(Boolean).map(esc).join(", ")}</p>` : ""}
+      <pre class="qnote" id="qnote">${esc(r.qualia_note || "")}</pre>
+      <button class="btn ghost" type="button" id="copyNote">Copy note</button>`)}
 
-    <div class="section-title"><h2>All findings</h2><span class="note">Mark each one so the AI learns: Correct, Wrong, or Not needed.</span></div>
-    <div class="list">${findings.filter(f => !f.team_missed).map(f => findingHtml(f, fbMap)).join("") || '<p class="note">No other findings.</p>'}</div>
-
-    ${(r.outstanding || []).filter(Boolean).length ? `<div class="card"><h2>Outstanding before clear to close</h2><ol class="qs">${r.outstanding.filter(Boolean).map(q => `<li>${esc(q)}</li>`).join("")}</ol></div>` : ""}
-
-    ${(r.search_status || []).length ? `<div class="card"><h2>Search status</h2>
-      <div class="tablewrap"><table><thead><tr><th>Search</th><th>Status</th><th>Note</th></tr></thead><tbody>
-      ${r.search_status.map(x => `<tr><td>${esc(x.search)}</td><td><b>${esc(x.status)}</b></td><td>${esc(x.note)}</td></tr>`).join("")}
-      </tbody></table></div></div>` : ""}
-
-    ${(r.no_curative || []).length ? `<div class="card"><h2>No further curative needed</h2>
-      <div class="tablewrap"><table><thead><tr><th>Item</th><th>Why</th></tr></thead><tbody>
+    ${(r.no_curative || []).length ? fold("Nothing needed", `<div class="tablewrap"><table><thead><tr><th>Item</th><th>Why</th></tr></thead><tbody>
       ${r.no_curative.map(x => `<tr><td>${esc(x.item)}</td><td>${esc(x.reason)}</td></tr>`).join("")}
-      </tbody></table></div></div>` : ""}
+      </tbody></table></div>`, r.no_curative.length) : ""}
 
-    <div class="card">
-      <h2>The AI missed something?</h2>
-      <p class="hint">Tell it what a reviewer caught that isn't listed above. This is the most useful feedback you can give.</p>
+    ${(r.search_status || []).length ? fold("Search status", `<div class="tablewrap"><table><thead><tr><th>Search</th><th>Status</th><th>Note</th></tr></thead><tbody>
+      ${r.search_status.map(x => `<tr><td>${esc(x.search)}</td><td><b>${esc(x.status)}</b></td><td>${esc(x.note)}</td></tr>`).join("")}
+      </tbody></table></div>`, pending.length ? pending.length + " pending" : null) : ""}
+
+    ${(r.commitment_check || []).length ? fold("Commitment check", `<div class="tablewrap"><table><thead><tr><th>Item</th><th>Status</th><th>Note</th></tr></thead><tbody>
+      ${r.commitment_check.map(c => `<tr><td>${esc(c.item)}</td><td class="st-${esc(c.status)}">${esc(c.status)}</td><td>${esc(c.note)}</td></tr>`).join("")}
+      </tbody></table></div>`) : ""}
+
+    ${(r.questions || []).filter(Boolean).length ? fold("Questions before sending the title package", `<ol class="qs">${r.questions.filter(Boolean).map(q => `<li>${esc(q)}</li>`).join("")}</ol>`, r.questions.filter(Boolean).length) : ""}
+
+    ${fold("The AI missed something?", `
+      <p class="hint">Tell it what a reviewer caught that isn't in the checklist. This is the most useful feedback you can give.</p>
       <div class="grid">
         <label for="mCat">Category<select id="mCat">${CATS.map(c => `<option>${c}</option>`).join("")}</select></label>
         <label for="mPri">Priority<select id="mPri"><option>HIGH</option><option>CRITICAL</option><option>MEDIUM</option><option>LOW</option></select></label>
@@ -742,27 +776,23 @@ function renderResults(rev, fbMap) {
       <label for="mText" style="margin-top:12px">What was missed, and where (recording reference or page)
         <textarea id="mText" placeholder="Example: Open DOT to Wells Fargo, Liber 4521/112, page 14 of the search, not on the commitment"></textarea>
       </label>
-      <div class="actions"><button class="btn" type="button" id="mSave">Save missed item</button><span class="note" id="mNote"></span></div>
-    </div>
+      <div class="actions"><button class="btn" type="button" id="mSave">Save missed item</button><span class="note" id="mNote"></span></div>`)}
 
-    ${(r.commitment_check || []).length ? `<div class="card"><h2>Commitment check</h2>
-      <div class="tablewrap"><table><thead><tr><th>Item</th><th>Status</th><th>Note</th></tr></thead><tbody>
-      ${r.commitment_check.map(c => `<tr><td>${esc(c.item)}</td><td class="st-${esc(c.status)}">${esc(c.status)}</td><td>${esc(c.note)}</td></tr>`).join("")}
-      </tbody></table></div></div>` : ""}
-
-    ${(r.questions || []).filter(Boolean).length ? `<div class="card"><h2>Answer before sending the title package</h2><ol class="qs">${r.questions.filter(Boolean).map(q => `<li>${esc(q)}</li>`).join("")}</ol></div>` : ""}
-
-    <div class="card">
-      <div class="section-title"><h2>Qualia title review note</h2><button class="btn ghost" type="button" id="copyNote">Copy note</button></div>
-      ${(r.qualia_tasks || []).filter(Boolean).length ? `<p class="note">Tasks to open: ${r.qualia_tasks.filter(Boolean).map(esc).join(", ")}</p>` : ""}
-      <pre class="qnote" id="qnote">${esc(r.qualia_note || "")}</pre>
-    </div>
     ${(rev.files || []).some(f => f.kind === "contract" || /contract/i.test(f.name)) ? `<div class="card"><h2>Deed</h2><p class="note">This file has a sales contract, so the deed can be drafted from it in CLA's wording.</p><a class="btn" href="deed.html?review=${esc(rev.id)}">Prepare deed</a></div>` : ""}
-    ${(rev.files || []).length ? `<div class="card"><h2>Uploaded files</h2>
+    ${(rev.files || []).length ? fold("Uploaded files", `
       <p class="hint">The original PDFs for this review. Links work for one hour; reopen the review for fresh links.</p>
-      <ul class="filelist">${rev.files.map(f => `<li>${f.url ? `<a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.name)}</a>` : esc(f.name)} <span class="note">· ${esc({ survey: "Survey", search: "Search package", commitment: "Draft commitment", contract: "Sales contract", other: "Other document" }[f.kind] || f.kind)}${f.bytes ? " · " + (f.bytes / 1048576).toFixed(1) + " MB" : ""}</span></li>`).join("")}</ul>
-    </div>` : ""}
+      <ul class="filelist">${rev.files.map(f => `<li>${f.url ? `<a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.name)}</a>` : esc(f.name)} <span class="note">· ${esc({ survey: "Survey", search: "Search package", commitment: "Draft commitment", contract: "Sales contract", other: "Other document" }[f.kind] || f.kind)}${f.bytes ? " · " + (f.bytes / 1048576).toFixed(1) + " MB" : ""}</span></li>`).join("")}</ul>`, rev.files.length) : ""}
     <p class="note">The AI recommends; a reviewer clears every item and gives CTC.${cost != null ? ` Cost of this review: about $${Number(cost).toFixed(2)}.` : ""}</p>`;
+  out.querySelectorAll("[data-more]").forEach(b => b.addEventListener("click", () => {
+    const more = b.closest("tr").nextElementSibling, open = more.classList.toggle("hidden") === false;
+    b.setAttribute("aria-expanded", String(open)); b.textContent = open ? "Hide" : "Details";
+  }));
+  // "Done" ticks are remembered in this browser only.
+  out.querySelectorAll(".ckdone").forEach(c => c.addEventListener("change", () => {
+    const tr = c.closest("tr"); tr.classList.toggle("done", c.checked);
+    const ids = [...out.querySelectorAll(".ckdone:checked")].map(x => x.closest("tr").dataset.id);
+    try { localStorage.setItem("clatr_done_" + rev.id, JSON.stringify(ids)); } catch (e) {}
+  }));
   currentFiles = rev.files || [];
 
   out.querySelectorAll(".finding").forEach(el => wireFinding(el, rev));
