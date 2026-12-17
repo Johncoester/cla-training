@@ -192,16 +192,24 @@ export function buildDeed(facts) {
   for (const who of notaryGroups(f)) B.push({ kind: 'notary', text: `I hereby certify that on the _____ day of __________, ${year}, before me, the subscriber, a Notary Public of the State of Maryland, in and for the County aforesaid, personally appeared ${who}, known to me or satisfactorily proven to be the person whose name is subscribed to the within instrument and made oath in due form of law that the matters and facts set forth herein are true.` });
   B.push({ kind: 'cert', text: 'THIS IS TO CERTIFY that the within Deed was prepared by, or under the supervision of the undersigned, an Attorney duly admitted to practice before the Court of Appeals of Maryland.', signer: clean(f.attorney) || DEED_SETTINGS.attorney || '____________________, Esq.' });
   B.push({ kind: 'pagebreak' });
-  B.push({ kind: 'title', text: 'EXHIBIT A' });
-  B.push({ kind: 'p', text: `ALL that certain lot, parcel or tract of land, situate and lying in ${situate(f).replace(/^the /, 'the ')}, and being more particularly described as follows:` });
-  for (const para of legalBody(f.legalDescription).split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean)) B.push({ kind: 'legal', text: para });
-  B.push({ kind: 'p', text: 'FOR INFORMATIONAL PURPOSES ONLY:' });
-  B.push({ kind: 'p', text: `Property Address: ${clean(String(f.propertyAddress || '').replace(/\n/g, ', '))}` });
-  B.push({ kind: 'p', text: `Tax ID: ${clean(f.taxId)}` });
-  B.push({ kind: 'p', text: beingSame(f) });
+  B.push(...exhibitA(f));
   return B;
 }
 // the record's own lead-in ("All that lot of ground situate in ... that is to say:") duplicates Exhibit A's opening line
+// Exhibit A by itself: the legal description copied word for word, the address, tax ID and "being the same" line.
+// Used inside the drafted deed, and shown alone for deed types the attorney drafts from a sample (Joel, Dec 17 2026),
+// so the legal description is always there to copy.
+export function exhibitA(facts) {
+  const f = facts || {}, X = [];
+  X.push({ kind: 'title', text: 'EXHIBIT A' });
+  X.push({ kind: 'p', text: `ALL that certain lot, parcel or tract of land, situate and lying in ${situate(f).replace(/^the /, 'the ')}, and being more particularly described as follows:` });
+  for (const para of legalBody(f.legalDescription).split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean)) X.push({ kind: 'legal', text: para });
+  X.push({ kind: 'p', text: 'FOR INFORMATIONAL PURPOSES ONLY:' });
+  X.push({ kind: 'p', text: `Property Address: ${clean(String(f.propertyAddress || '').replace(/\n/g, ', '))}` });
+  X.push({ kind: 'p', text: `Tax ID: ${clean(f.taxId)}` });
+  X.push({ kind: 'p', text: beingSame(f) });
+  return X;
+}
 export function legalBody(t) { return String(t || '').replace(/^\s*all that (lot|piece|parcel)[^:]{0,250}?(that is to say|as follows)\s*:\s*/i, '').trim(); }
 function signatureBlocks(f) {
   const out = [];

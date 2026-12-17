@@ -1,7 +1,7 @@
 /* deed-page.js : the Deed Prep screen (John, Nov 19 2026). Wires js/data/deed-md.js (CLA's deed wording + checklist) and
  * js/data/deed-docx.js (Word file) to the deed-prep service. Open as deed.html?id=<deed id>, or deed.html?review=<review id>
  * to start a deed from a finished title review. In the portal, the same two data modules take a file's facts instead. */
-import { buildDeed, checkDeed, deedText, DEED_SETTINGS, DEED_TYPES } from '../data/deed-md.js?v=202611211200';
+import { buildDeed, checkDeed, deedText, exhibitA, DEED_SETTINGS, DEED_TYPES } from '../data/deed-md.js?v=202612171600';
 import { deedToDocx } from '../data/deed-docx.js?v=202611192300';
 import { requestLines } from '../data/deed-request.js?v=202611202300';
 
@@ -122,7 +122,14 @@ function renderChecklist() {
 
 function renderDeed() {
   const type = DEED_TYPES[facts.deedType || 'sale'];
-  if (!type || !type.auto) { $('#deedText').textContent = `${type ? type.label : 'This deed type'} is drafted by the attorney from the sample "${type ? type.sample : ''}". No automatic draft for this type.`; $('#dl').disabled = true; return; }
+  if (!type || !type.auto) {
+    // No automatic draft for this type, but the legal description was still copied from the record: show Exhibit A so it can be pasted into the sample (Joel, Dec 17 2026).
+    const has = String(facts.legalDescription || '').trim().length > 40;
+    $('#deedText').textContent = `${type ? type.label : 'This deed type'} is drafted by the attorney from the sample "${type ? type.sample : ''}". No automatic draft for this type.\n\n`
+      + (has ? `The legal description below was copied word for word from the ${facts.legalSource || 'record'}. Paste it into the sample as Exhibit A.\n\n${deedText(exhibitA(facts))}`
+             : `LEGAL DESCRIPTION NOT COPIED. ${facts.legalDiffNote || 'The vesting deed or commitment with the legal description was not in the package.'} Upload the vesting deed for this property and run it again.`);
+    $('#dl').disabled = true; return;
+  }
   $('#dl').disabled = false;
   $('#deedText').textContent = deedText(buildDeed(facts));
 }

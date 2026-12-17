@@ -131,4 +131,18 @@ const llc = flagsOf({ ...tbe, tenancy: 'entity', tenancySource: 'stated', grante
   flags: [{ step: '6. Drafting', text: 'No tenancy or entity details (state of formation) are in the documents. Confirm HK Equity Group LLC is a Maryland LLC.' }] });
 ok(llc.filter((x) => /HK Equity Group LLC/.test(x.text)).length === 1 && llc.some((x) => /what kind of company HK Equity Group LLC is/.test(x.text)), 'a company buyer with no state of formation: one item');
 ok(llc.some((x) => /Who signs for Smallwood Holdings LLC is not known/.test(x.text)), 'a company seller with no signer is flagged');
+
+// Exhibit A on its own (Joel, Dec 17 2026): deed types the attorney drafts from a sample still show the legal description to copy.
+{
+  const { exhibitA } = await import('../js/data/deed-md.js');
+  const f = { deedType: 'quitclaim', county: 'Montgomery County', legalDescription: 'Lot Numbered Three (3) in Block 69.\n\nBeginning for the same at an iron pipe found.', propertyAddress: '703 New York Avenue, Takoma Park, MD 20912', taxId: '13-01234567', priorDeed: { liber: '7607', folio: '701' } };
+  const t = deedText(exhibitA(f));
+  ok(t.includes('EXHIBIT A') && t.includes('Lot Numbered Three (3) in Block 69.') && t.includes('Beginning for the same at an iron pipe found.'), 'Exhibit A alone carries the whole legal description, word for word');
+  ok(t.includes('703 New York Avenue') && t.includes('13-01234567'), 'Exhibit A alone shows the address and tax ID');
+  let threw = false; try { buildDeed(f); } catch (e) { threw = true; }
+  ok(threw, 'a quitclaim deed is still not drafted automatically');
+  const sale = buildDeed({ ...f, deedType: 'sale', grantors: [{ name: 'A B', kind: 'individual' }], grantees: [{ name: 'C D', kind: 'individual' }], consideration: 100000, tenancy: 'sole' });
+  ok(deedText(sale).includes('Lot Numbered Three (3) in Block 69.'), 'the drafted sale deed still includes Exhibit A');
+}
+
 console.log(fail ? `\n${fail} failed` : '\nall passed'); process.exit(fail ? 1 : 0);
