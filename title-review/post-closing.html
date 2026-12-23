@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>CLA Post Closing Review</title>
+<link rel="stylesheet" href="css/site.css?v=202611192300">
+<style>
+.hidden{display:none!important}
+main .card{margin-bottom:16px}
+.row{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.row label{display:flex;flex-direction:column;gap:4px;font-size:13px;flex:1 1 220px}
+.row input,.row select,.in{padding:8px 10px;border:1px solid var(--line,#ccc);border-radius:8px;font:inherit;background:var(--card,#fff);color:inherit}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
+.pill{font-size:12px;font-weight:600;border-radius:99px;padding:2px 10px;white-space:nowrap}
+.miss{background:#fbdcdc;color:#8f1d1d}.unc{background:#ffe9c7;color:#8a4b00}.good{background:#dff1d2;color:#22601a}.fixp{background:#eadcf7;color:#55278a}
+.flag{border-top:1px solid var(--line,#ddd);padding:12px 0}.flag:first-of-type{border-top:0}
+.flag .hd{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.flag p{margin:6px 0;font-size:14px}
+table.docs{width:100%;border-collapse:collapse;font-size:14px}table.docs td,table.docs th{padding:7px 6px;border-bottom:1px solid var(--line,#ddd);text-align:left;vertical-align:middle}
+table.docs select{max-width:190px}
+.folders{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
+.folders button{text-align:left;padding:10px 12px;border:1px solid var(--line,#ccc);border-radius:10px;background:var(--card,#fff);color:inherit;font:inherit;cursor:pointer}
+.folders button[disabled]{opacity:.5;cursor:default}.folders small{display:block;color:var(--muted,#666)}
+#viewer{position:fixed;inset:0;background:rgba(0,0,0,.75);display:flex;flex-direction:column;align-items:center;padding:12px;overflow:auto;z-index:20}
+#viewer canvas{max-width:100%;height:auto;background:#fff}#viewer .bar{color:#fff}
+ul.past{list-style:none;padding:0;margin:0}ul.past li{padding:9px 0;border-bottom:1px solid var(--line,#ddd);font-size:14px}
+progress{width:100%}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+</head>
+<body>
+<header class="top"><div class="wrap"><h1>Post Closing Review</h1><p class="note"><a href="../">← Title Review</a> · <a href="post-closing.html">All packages</a> <span id="me"></span></p></div></header>
+<main class="wrap">
+  <p id="status" class="note">Loading…</p>
+
+  <section class="card hidden" id="signin">
+    <h2>Sign in</h2>
+    <p class="note">Closing packages hold IDs and loan papers, so this page needs a sign-in. Enter your work email and we'll email you a link.</p>
+    <div class="row"><label>Work email<input id="email" type="email" autocomplete="email"></label></div>
+    <button class="btn" id="sendLink" type="button">Email me a sign-in link</button> <span class="note" id="signMsg" role="status"></span>
+  </section>
+
+  <div id="home" class="hidden">
+    <section class="card">
+      <h2>Check a signed closing package</h2>
+      <p class="note">Upload the scanned package (one PDF, up to 600 pages). It is checked for missing signatures, initials, dates and notary stamps, then sorted into folders. Nothing is ever deleted.</p>
+      <div class="row"><label>File number (optional)<input id="fileNo" placeholder="MD-26-12345"></label><label>Scanned package (PDF)<input id="pdf" type="file" accept="application/pdf"></label></div>
+      <button class="btn" id="go" type="button">Start review</button>
+      <div id="work" class="hidden"><p class="note" id="workMsg"></p><progress id="workBar" max="100" value="0"></progress><p class="note">Keep this tab open until it finishes.</p></div>
+    </section>
+    <section class="card">
+      <h2>Find a past package</h2>
+      <div class="row"><label>File number, buyer name or address<input id="q" type="search"></label></div>
+      <ul class="past" id="past"></ul>
+    </section>
+  </div>
+
+  <div id="pkg" class="hidden">
+    <section class="card">
+      <h2>Label <span class="pill hidden" id="doneTag"></span></h2>
+      <div class="row"><label>File number<input id="lFile"></label><label>Buyer name<input id="lBuyer"></label></div>
+      <div class="row"><label>Property address<input id="lAddr"></label></div>
+      <div class="bar"><button class="btn" id="saveLabel" type="button">Save label</button><span class="note" id="labelMsg" role="status"></span></div>
+      <p class="note" id="meta"></p>
+    </section>
+    <section class="card"><h2>Needs a person to look <span class="note" id="flagCount"></span></h2><div id="flags"></div></section>
+    <section class="card"><h2>Folders</h2><p class="note">Each button downloads that folder as one PDF. Change a document's folder in the list below if the AI put it in the wrong one.</p><div class="folders" id="folders"></div><p class="note" id="dlMsg" role="status"></p></section>
+    <section class="card"><h2>Every document in the package</h2><table class="docs"><thead><tr><th>Pages</th><th>Document</th><th>Folder</th><th></th></tr></thead><tbody id="docs"></tbody></table></section>
+    <div class="bar"><button class="btn" id="markDone" type="button">Mark review complete</button><span class="note" id="doneMsg" role="status"></span></div>
+  </div>
+</main>
+<div id="viewer" class="hidden"><div class="bar"><button class="btn" id="vPrev" type="button">← Page</button><b id="vTitle"></b><button class="btn" id="vNext" type="button">Page →</button><button class="btn" id="vClose" type="button">Close</button></div><canvas id="vCanvas"></canvas></div>
+<script type="module" src="js/pages/post-closing.js?v=202612231300"></script>
+</body>
+</html>
